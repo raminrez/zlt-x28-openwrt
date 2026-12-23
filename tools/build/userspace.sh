@@ -49,7 +49,7 @@ make -C "$WORK/$IB" image PROFILE=generic PACKAGES="$(echo $PACKAGES)" FILES="$(
 
 # The rootfs carries armsr's 6.6 kernel modules from dependencies; the X28 assembly replaces them.
 ls -l "$OUT"
-grep -q '^libiwinfo20230701 - 2024\.10\.20~b94f066e-' "$OUT"/*.manifest ||
+grep -q '^libiwinfo20230701 - 2024\.10\.20~b94f066e-r4$' "$OUT"/*.manifest ||
   { echo "the image did not take the mtwifi libiwinfo" >&2; exit 1; }
 # The preinit hook relies on this block's extroot behaviour (#183).
 grep -q '^ebtables-legacy - ' "$OUT"/*.manifest || { echo "the image lacks ebtables-legacy for bridged Wi-Fi clients" >&2; exit 1; }

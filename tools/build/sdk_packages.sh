@@ -50,5 +50,5 @@ CONFIG
 echo CONFIG_PACKAGE_ubi-utils=m >> .config
 make defconfig >/dev/null
 make package/iwinfo/compile package/mtd-utils/compile package/dnsmasq/compile -j1 >"$OUT/sdk-build.log" 2>&1 || { tail -40 "$OUT/sdk-build.log" >&2; exit 1; }
-find bin \( -name '*iwinfo*_2024.10.20~b94f066e-4_*.ipk' -o -name 'ubi-utils_*.ipk' -o -name 'dnsmasq-full_*-x28_*.ipk' \) -exec cp {} "$OUT/" \;
-ls "$OUT"/libiwinfo20230701_2024.10.20~b94f066e-4_*.ipk "$OUT"/ubi-utils_*.ipk "$OUT"/dnsmasq-full_*-x28_*.ipk
+find bin \( -name '*iwinfo*_2024.10.20~b94f066e-r4_*.ipk' -o -name 'ubi-utils_*.ipk' -o -name 'dnsmasq-full_*-x28_*.ipk' \) -exec cp {} "$OUT/" \;
+ls "$OUT"/libiwinfo20230701_2024.10.20~b94f066e-r4_*.ipk "$OUT"/ubi-utils_*.ipk "$OUT"/dnsmasq-full_*-x28_*.ipk
