@@ -26,7 +26,7 @@ are proprietary, and they only match this unit's firmware build ([FIRMWARE-INVEN
 `userspace.sh` downloads the official 24.10.8 ImageBuilder, checks it against a pinned SHA-256, and assembles
 a rootfs from prebuilt packages (no compiling; a few minutes). Package choices, from the firmware inventory:
 
-- `-firewall4 -nftables -kmod-nft-offload`, `+firewall iptables-legacy ip6tables-legacy`: the stock kernel has
+- `-firewall4 -nftables -kmod-nft-*`, `+firewall iptables-zz-legacy ip6tables-zz-legacy`: the stock kernel has
   no `nf_tables`, and fw3 fits its iptables modules (gaps: no `ip6table_raw`, `xt_hashlimit` or flow offload).
 - LuCI from parts (`luci-base`, `luci-mod-admin-full`, `luci-theme-bootstrap`, `luci-app-package-manager`, `uhttpd`,
   `rpcd-mod-luci`), plus `luci-app-firewall` (it needs only `uci-firewall`, which fw3 provides), `luci-proto-ipv6`
