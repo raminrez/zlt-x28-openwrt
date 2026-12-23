@@ -4,7 +4,7 @@ The X28 image has two halves, built in different places because of licensing:
 
 | Half | Contents | Built where |
 |---|---|---|
-| **Open userspace** | OpenWrt 23.05.5 for `armsr/armv8` (aarch64, runs on the Cortex-A55): base system, netifd, **fw3 + iptables-legacy** instead of firewall4, dnsmasq, dropbear, LuCI | GitHub Actions (`.github/workflows/userspace.yml`) or locally, with [`tools/build/userspace.sh`](../tools/build/userspace.sh) |
+| **Open userspace** | OpenWrt 24.10.8 for `armsr/armv8` (aarch64, runs on the Cortex-A55): base system, netifd, **fw3 + iptables-legacy** instead of firewall4, dnsmasq, dropbear, LuCI | GitHub Actions (`.github/workflows/userspace.yml`) or locally, with [`tools/build/userspace.sh`](../tools/build/userspace.sh) |
 | **Vendor half** | stock 4.19 kernel and its 146 modules, the modem/cellular/Wi-Fi binaries, and four 19.07 compatibility libraries | **locally only**, from the unit's own backup (assembly pending; see [#74 input audit](research/native-image-readiness.md)) |
 
 > **Use the flasher.** The image is built and flashed only with the [x28-flasher](https://github.com/mralinp/x28-flasher) application. This page explains how it is made; it is not a manual procedure.
@@ -23,7 +23,7 @@ are proprietary, and they only match this unit's firmware build ([FIRMWARE-INVEN
 
 ## Open userspace
 
-`userspace.sh` downloads the official 23.05.5 ImageBuilder, checks it against a pinned SHA-256, and assembles
+`userspace.sh` downloads the official 24.10.8 ImageBuilder, checks it against a pinned SHA-256, and assembles
 a rootfs from prebuilt packages (no compiling; a few minutes). Package choices, from the firmware inventory:
 
 - `-firewall4 -nftables -kmod-nft-offload`, `+firewall iptables-legacy ip6tables-legacy`: the stock kernel has
@@ -37,7 +37,7 @@ The result includes armsr's 5.15 kernel modules (pulled in by package dependenci
 will replace them with the stock 4.19 ones.
 
 First local build (2026-10-23, emulated x86_64 on an M-series Mac, 5.5 min): **177 packages**, a 4.7 MB
-`openwrt-23.05.5-armsr-armv8-rootfs.tar.gz`. Included: `firewall` (fw3), iptables 1.8.8 in legacy mode
+`openwrt-24.10.8-armsr-armv8-rootfs.tar.gz`. Included: `firewall` (fw3), iptables 1.8.10 in legacy mode
 (`iptables-zz-legacy`, `ip6tables-zz-legacy`, `xtables-legacy`), `netifd`, `dnsmasq`, `dropbear`,
 `procd`, musl `libc 1.2.4` and LuCI (`luci-base`, `luci-mod-admin-full`, `luci-theme-bootstrap`,
 `luci-app-opkg`, `luci-app-firewall`, `luci-proto-ipv6`, `luci-proto-ppp`, `uhttpd`, `rpcd`). No `firewall4` or `nftables`. Also present and to be replaced: the armsr
@@ -47,7 +47,7 @@ First local build (2026-10-23, emulated x86_64 on an M-series Mac, 5.5 min): **1
 ### In CI
 
 The workflow runs on pull requests that touch `tools/build/` or the workflow, and on manual dispatch
-(Actions → userspace → Run workflow). The artifact `x28-userspace-23.05.5` holds the rootfs tarball, the
+(Actions → userspace → Run workflow). The artifact `x28-userspace-24.10.8` holds the rootfs tarball, the
 package manifest and `sha256sums`.
 
 ### Locally

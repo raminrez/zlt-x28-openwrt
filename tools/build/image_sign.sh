@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
 # Sign and verify sysupgrade images the way OpenWrt's fwtool/ucert expect (#476). Runs OpenWrt's own aarch64 tools in a container
-# made from the 23.05.5 userspace rootfs (docker import), so it works on a Mac and on CI (qemu-user on x86).
+# made from the 24.10.8 userspace rootfs (docker import), so it works on a Mac and on CI (qemu-user on x86).
 #
 #   image_sign.sh gen-signer OUTDIR TRUSTED_SEC   a new image-signing key and a ucert certificate for it, issued by TRUSTED_SEC (the
 #                                                 feed key, kept offline): OUTDIR/signer.sec signer.pub signer.ucert
@@ -10,21 +10,21 @@
 #   image_sign.sh verify IMAGE KEYS_DIR           what the router does: certificate chain to a key in KEYS_DIR (/etc/opkg/keys)
 #   image_sign.sh meta IMAGE                      print the metadata
 #
-# Needs: docker, curl, and X28_ROOTFS=<openwrt-23.05.5-armsr-armv8-rootfs.tar.gz> (the one in the release bundle) on first use.
+# Needs: docker, curl, and X28_ROOTFS=<openwrt-24.10.8-armsr-armv8-rootfs.tar.gz> (the one in the release bundle) on first use.
 # The router needs `ucert` (verify); signing here needs `ucert-full`, pinned below.
 set -e
-IMG=${X28_SIGN_IMAGE:-x28-userspace:23.05.5}
+IMG=${X28_SIGN_IMAGE:-x28-userspace:24.10.8}
 CACHE=${X28_SIGN_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/x28-sign}
-UCERT_FULL=ucert-full_2020-05-24-00b921d8-1_aarch64_generic.ipk
-UCERT_FULL_SHA=e83b18bb5a892de759890c047e24fdc31e01905e5008b50e3739850238a33e9a
-URL=https://downloads.openwrt.org/releases/23.05.5/packages/aarch64_generic/base/$UCERT_FULL
+UCERT_FULL=ucert-full_2020.05.24~00b921d8-r1_aarch64_generic.ipk
+UCERT_FULL_SHA=23908e8f2aadb7b299ef2558c8ee430785229053323357c843b36996f43b59ec
+URL=https://downloads.openwrt.org/releases/24.10.8/packages/aarch64_generic/base/$UCERT_FULL
 
 die() { echo "image_sign: $*" >&2; exit 1; }
 
 prepare() {
 	mkdir -p "$CACHE"
 	if ! docker image inspect "$IMG" >/dev/null 2>&1; then
-		[ -f "${X28_ROOTFS:-}" ] || die "set X28_ROOTFS to the bundle's openwrt-23.05.5-armsr-armv8-rootfs.tar.gz"
+		[ -f "${X28_ROOTFS:-}" ] || die "set X28_ROOTFS to the bundle's openwrt-24.10.8-armsr-armv8-rootfs.tar.gz"
 		docker import --platform linux/arm64 "$X28_ROOTFS" "$IMG" >/dev/null
 	fi
 	if [ ! -x "$CACHE/ucert" ]; then

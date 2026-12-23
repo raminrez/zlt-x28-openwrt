@@ -7,6 +7,8 @@ entries; the sections for v0.79.2 to v1.2.3-rc.1 were added above the existing o
 
 ## Unreleased
 
+- Build: port the native userspace from OpenWrt 23.05.5 to 24.10.8 (the last opkg/.ipk + fw3/iptables-legacy release) while keeping the vendor 4.19.205 kernel (#681). ImageBuilder/SDK pins, package names (`iptables-zz-legacy`, `ip6tables-zz-legacy`), iwinfo/dnsmasq/mtd-utils rebases, feed URL, release assets and tests updated.
+
 - Kernel modules: an orderly reboot or shutdown no longer counts as an unfinished module load, so restarts can't disable WireGuard and Passwall2's TPROXY for good; a panic, hang or watchdog reset during a load still counts and three stop the loader, and the Status overview warns while it is stopped (#674). Not yet verified on a unit.
 - Wi-Fi clients on the same network reach each other again: netifd's bridge-hairpin isolation no longer forces `NoForwarding=1` on bridged networks; an explicit `isolate` still applies (#675). Not yet verified on a unit.
 
