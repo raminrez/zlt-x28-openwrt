@@ -29,7 +29,7 @@ import time
 import tarfile
 import urllib.request
 
-FEED = 'https://downloads.openwrt.org/releases/23.05.5/targets/armsr/armv8/packages/'
+FEED = 'https://downloads.openwrt.org/releases/24.10.8/targets/armsr/armv8/packages/'
 KERNEL = '4.19.205-x28'
 VERSION = '1:' + KERNEL
 # Bump when the content of any package built from real.txt changes: opkg only upgrades to a higher version.

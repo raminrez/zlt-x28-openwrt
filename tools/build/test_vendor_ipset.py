@@ -11,7 +11,7 @@ import vendor_ipset as v
 
 class VendorIpset(unittest.TestCase):
     def fixture(self, name='ipset'):
-        control = ('Package: '+name+'\nVersion: 7.17-1\nArchitecture: aarch64_generic\n'
+        control = ('Package: '+name+'\nVersion: 7.21-r1\nArchitecture: aarch64_generic\n'
                    'Depends: libc, kmod-ipt-ipset, libmnl0, libipset13\nDescription: IPset utility\n\n')
         if name == 'libipset13':
             control = control.replace(', libipset13', '')
@@ -23,7 +23,7 @@ class VendorIpset(unittest.TestCase):
         original = self.fixture()
         with patch.object(v, 'UPSTREAM_SHA', hashlib.sha256(original).hexdigest()):
             control, output = v.repackage(original, v.REQUIRED_MODULES)
-        self.assertIn('Version: 1:7.17-1-x28-1\n', control)
+        self.assertIn('Version: 1:7.21-r1-x28-1\n', control)
         self.assertIn('libc, x28-ipset-kernel (= '+feed.VERSION+'), libmnl0, libipset13 (= '+v.VERSION+')', control)
         self.assertNotIn('kmod-ipt-ipset', control)
         with tarfile.open(fileobj=io.BytesIO(original), mode='r:gz') as before, tarfile.open(fileobj=io.BytesIO(output), mode='r:gz') as after:

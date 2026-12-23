@@ -1,4 +1,4 @@
-# Builds the open half of the X28 image: OpenWrt 23.05 userspace from official packages.
+# Builds the open half of the X28 image: OpenWrt 24.10 userspace from official packages.
 # Vendor kernel, modules and blobs must never enter this workflow (public repo): see docs/BUILD.md.
 name: userspace
 
@@ -31,7 +31,7 @@ jobs:
       - name: Build userspace rootfs
         run: tools/build/userspace.sh out
 
-      # Boot the image (armsr 5.15 kernel) and check procd, netifd, fw3, ubus and LuCI.
+      # Boot the image (armsr 6.6 kernel) and check procd, netifd, fw3, ubus and LuCI.
       # A failure here blocks the release, which calls this workflow.
       - name: Boot test in QEMU
         run: |
@@ -40,7 +40,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: x28-userspace-23.05.5
+          name: x28-userspace-24.10.8
           path: |
             out/*rootfs.tar.gz
             out/*.manifest

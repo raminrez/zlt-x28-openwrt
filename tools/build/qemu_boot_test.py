@@ -5,14 +5,14 @@ Boots kernel + ext4 rootfs on a virtual arm64 machine (`virt`, Cortex-A53) over 
 then checks: procd is init, netifd brings up br-lan, the fw3 firewall loads its ruleset with
 iptables-legacy (and no nftables), rpcd/ubus answer, and LuCI is served over HTTP (from inside
 the VM and through a forwarded port). This tests OUR userspace and configuration on the matching
-23.05 kernel, not the X28's 4.19 kernel.
+24.10 kernel, not the X28's 4.19 kernel.
 
 Needs qemu-system-aarch64. On an Apple Silicon Mac, in Docker (arm64 Linux, TCG emulation):
 
     docker run --rm -v "$PWD/tools/build:/t:ro" -v "$PWD/private/build/out:/img:ro" debian:bookworm-slim \
       bash -c 'apt-get update -qq && apt-get install -y -qq qemu-system-arm curl >/dev/null && \
-               python3 /t/qemu_boot_test.py /img/openwrt-23.05.5-armsr-armv8-generic-kernel.bin \
-                                            /img/openwrt-23.05.5-armsr-armv8-generic-ext4-rootfs.img.gz'
+               python3 /t/qemu_boot_test.py /img/openwrt-24.10.8-armsr-armv8-generic-kernel.bin \
+                                            /img/openwrt-24.10.8-armsr-armv8-generic-ext4-rootfs.img.gz'
 """
 import gzip
 import os
@@ -26,7 +26,7 @@ import time
 
 PROMPT = "root@OpenWrt:"
 CHECKS = [  # (name, command, regex that must match the output)
-    ("release", "cat /etc/openwrt_release | grep -E 'RELEASE|TARGET'", r"23\.05"),
+    ("release", "cat /etc/openwrt_release | grep -E 'RELEASE|TARGET'", r"24\.10"),
     ("kernel", "uname -r", r"\d+\.\d+"),
     ("init is procd", "cat /proc/1/comm", r"procd"),
     ("netifd lan up", "ifstatus lan | jsonfilter -e '@.up'", r"true"),
@@ -34,8 +34,8 @@ CHECKS = [  # (name, command, regex that must match the output)
     ("firewall restart", "/etc/init.d/firewall restart 2>&1; echo rc=$?", r"rc=0"),
     ("fw3 chains", "iptables -S | grep -c -E 'zone_(lan|wan)'", r"^[1-9]\d*$"),
     ("iptables backend", "iptables -V", r"legacy"),
-    ("no nftables", "ls /usr/sbin/nft /usr/sbin/fw4 2>&1 | grep -c 'No such'", r"^2$"),
-    ("ubus/rpcd", "ubus call system board | jsonfilter -e '@.release.version'", r"23\.05"),
+    ("no nftables", "ls /usr/sbin/nft /sbin/fw4 2>&1 | grep -c 'No such'", r"^2$"),
+    ("ubus/rpcd", "ubus call system board | jsonfilter -e '@.release.version'", r"24\.10"),
     ("uhttpd running", "pgrep uhttpd >/dev/null && echo up", r"up"),
     # LuCI itself is checked from outside the VM (below): uclient-fetch drops the body on HTTP 403
 ]
