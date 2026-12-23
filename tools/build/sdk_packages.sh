@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build what the 24.10.8 feeds lack for the X28, with the official SDK:
-# - iwinfo 2023-07-01 with our mtwifi backend (package/iwinfo-mtwifi, #165): mt_wifi has no nl80211, and without this LuCI
+# - iwinfo 2024-10-20 with our mtwifi backend (package/iwinfo-mtwifi, #165): mt_wifi has no nl80211, and without this LuCI
 #   has no channel list or associated stations. Release 2 makes ImageBuilder prefer it over the feed's.
 # - ubi-utils (#183): to attach user_data. The armsr target has no raw flash, so the feeds skip it (@NAND_SUPPORT).
 # - dnsmasq-full with ipset and no nftset (#203): the vendor kernel has no nftables, and the feed's build needs it.

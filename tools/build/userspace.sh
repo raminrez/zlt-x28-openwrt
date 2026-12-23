@@ -15,7 +15,7 @@ URL=https://downloads.openwrt.org/releases/$VERSION/targets/armsr/armv8/$IB.tar.
 # firewall4. luci-app-firewall only needs uci-firewall, which fw3 provides (#164).
 PACKAGES="-firewall4 -nftables -kmod-nft-offload kmod-nft-core kmod-nft-fib kmod-nft-nat iptables-nft ip6tables-nft ebtables-nft nftables-json
   firewall iptables-zz-legacy ip6tables-zz-legacy ebtables-legacy
-  luci-base luci-mod-admin-full luci-theme-bootstrap luci-app-opkg
+  luci-base luci-mod-admin-full luci-theme-bootstrap luci-app-package-manager
   luci-app-firewall luci-proto-ipv6 luci-proto-ppp
   iwinfo rpcd-mod-iwinfo block-mount ubi-utils wireless-tools
   uhttpd uhttpd-mod-ubus rpcd-mod-luci libustream-mbedtls px5g-mbedtls
