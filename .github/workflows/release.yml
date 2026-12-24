@@ -26,6 +26,7 @@ on:
       - "package/x28-wifi/**"
       - "package/x28-update/**"
       - "package/x28-telephony/**"
+      - "package/x28-dns-control/**"
       - "package/x28-kmod-stubs/**"
       - "package/luci-proto-x28-mipc/**"
       - ".github/workflows/release.yml"
@@ -100,6 +101,7 @@ jobs:
           # newest feed release, which is updated in place; they are taken from there by the hashes in package/x28-kmods/ipk.sha256,
           # so this job never waits for signing, and a changed file fails here instead of shipping.
           python3 tools/build/release_check.py x28 --out "$B/ipk"
+          test -s "$B/ipk/x28-dns-control_0.2.0-1_all.ipk"
           # Named, not left to "latest": since v1.0.0 the Latest release is a firmware release, which has none of these (#561).
           FEED=$(gh release list --limit 100 --json tagName --jq '[.[].tagName|select(test("^feed-[0-9]+$"))]|sort_by(.[5:]|tonumber)|last')
           gh release download "$FEED" --dir "$B/ipk" $(awk '{print "-p " $2}' package/x28-kmods/ipk.sha256)

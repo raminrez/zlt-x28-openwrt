@@ -1,0 +1,6 @@
+#!/bin/sh
+# Serialize all production mutations through one backend lock.
+mkdir -p /tmp/x28-dns-control
+X28_DNS_CONTROL_LOCKED=1
+export X28_DNS_CONTROL_LOCKED
+exec /usr/bin/flock /tmp/x28-dns-control/backend.lock /usr/sbin/x28-dns-control "$@"

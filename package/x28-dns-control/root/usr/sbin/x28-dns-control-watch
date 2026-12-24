@@ -1,0 +1,27 @@
+#!/bin/sh
+# Reconcile observed health with the last successfully applied state.
+set -u
+last=
+pending=
+while :; do
+	current=$(${X28_DNS_CONTROL_LUA:-/usr/bin/lua} -e 'local f=io.open(os.getenv("X28_DNS_CONTROL_HEALTH") or "/tmp/x28-dns-control/health.json"); if f then local j=require("luci.jsonc"); local ok,v=pcall(j.parse,f:read("*a")); f:close(); if ok and type(v)=="table" then print(v.health_state or (v.healthy and "healthy" or "outage")) end end' 2>/dev/null)
+	[ -n "$current" ] || current=unknown
+	if [ -z "$last" ]; then
+		# Reconcile once at startup, but record the observation even on failure.
+		${X28_DNS_CONTROL_REFRESH:-/usr/sbin/x28-dns-control-locked} refresh >/dev/null 2>&1 || true
+		last=$current
+	elif [ "$current" != "$last" ] && [ "$current" != unknown ]; then
+		if [ "$current" = "$pending" ]; then
+			# Two observations agree before restarting DNS. A failed refresh retries next pass.
+			if ${X28_DNS_CONTROL_REFRESH:-/usr/sbin/x28-dns-control-locked} refresh >/dev/null 2>&1; then
+				last=$current
+				pending=
+			fi
+		elif [ "$current" != "$pending" ]; then
+			pending=$current
+		fi
+	else
+		pending=
+	fi
+	/bin/sleep "${X28_DNS_CONTROL_WATCH_INTERVAL:-30}"
+done

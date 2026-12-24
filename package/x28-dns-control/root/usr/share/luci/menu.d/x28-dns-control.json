@@ -1,0 +1,8 @@
+{
+	"admin/services/dns-control": {
+		"title": "DNS Control",
+		"order": 55,
+		"action": { "type": "view", "path": "x28-dns-control/panel-v2" },
+		"depends": { "acl": [ "x28-dns-control" ] }
+	}
+}
