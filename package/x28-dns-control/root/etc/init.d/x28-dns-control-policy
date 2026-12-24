@@ -1,0 +1,11 @@
+#!/bin/sh /etc/rc.common
+# Restore the persisted main dnsmasq policy before dnsmasq starts at boot.
+
+START=18
+STOP=99
+
+start() {
+	[ -s /etc/x28-dns-control/main-policy.conf ] || return 0
+	mkdir -p /tmp/dnsmasq.d
+	cp /etc/x28-dns-control/main-policy.conf /tmp/dnsmasq.d/x28-dns-control.conf || logger -t x28-dns-control "cannot restore main policy"
+}

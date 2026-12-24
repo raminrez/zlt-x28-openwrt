@@ -1,5 +1,7 @@
 # Documentation
 
+- [DNS Control](DNS-CONTROL.md) — production split-DNS design, protected scopes, apply/rollback and verification state.
+
 Read in this order if you are new (or returning after a long break):
 
 1. [**STATUS.md**](STATUS.md): where the project stands today, what works and what is unproven.
@@ -23,6 +25,7 @@ What changed and when: [../CHANGELOG.md](../CHANGELOG.md).
 ```
 docs/
 ├── README.md                 this index
+├── DNS-CONTROL.md            split-DNS design, protected scopes, apply/rollback and verification
 ├── STATUS.md                 current state (older snapshots live in archive/)
 ├── ROADMAP.md                what comes next, moved out of the README
 ├── TASKS.md                  task overview by area, with the roadmap items

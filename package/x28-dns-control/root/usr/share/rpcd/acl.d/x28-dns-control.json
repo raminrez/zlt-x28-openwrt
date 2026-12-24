@@ -1,0 +1,18 @@
+{
+	"x28-dns-control": {
+		"description": "Manage X28 split-DNS policy, DHCP reservations and Iranian geosite database",
+		"read": {
+			"file": {
+				"/usr/sbin/x28-dns-control status*": [ "exec" ],
+				"/usr/sbin/x28-dns-control-locked status*": [ "exec" ],
+				"/usr/sbin/x28-dns-control generate*": [ "exec" ]
+			}
+		},
+		"write": {
+			"file": {
+				"/usr/sbin/x28-dns-control job *": [ "exec" ],
+				"/usr/sbin/x28-dns-control-locked *": [ "exec" ]
+			}
+		}
+	}
+}

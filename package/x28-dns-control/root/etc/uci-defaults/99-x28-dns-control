@@ -1,0 +1,11 @@
+#!/bin/sh
+# Register only the package-owned fw3 include; preserve existing DNS redirects.
+uci -q get firewall.x28_dns_control || {
+	uci set firewall.x28_dns_control=include
+	uci set firewall.x28_dns_control.type=script
+	uci set firewall.x28_dns_control.family=ipv4
+	uci set firewall.x28_dns_control.path=/usr/libexec/x28-dns-control-firewall
+	uci set firewall.x28_dns_control.reload=1
+	uci commit firewall
+}
+exit 0

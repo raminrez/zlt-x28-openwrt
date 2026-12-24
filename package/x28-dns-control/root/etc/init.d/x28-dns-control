@@ -1,0 +1,18 @@
+#!/bin/sh /etc/rc.common
+# Reconcile package-owned policy at boot and watch for XODNS health changes.
+
+START=96
+STOP=10
+USE_PROCD=1
+
+start_service() {
+	/usr/sbin/x28-dns-control-locked refresh >/dev/null 2>&1 || logger -t x28-dns-control "boot refresh failed"
+	procd_open_instance
+	procd_set_param command /usr/sbin/x28-dns-control-watch
+	procd_set_param respawn 3600 5 5
+	procd_close_instance
+}
+
+reload_service() {
+	/usr/sbin/x28-dns-control-locked refresh >/dev/null 2>&1 || true
+}

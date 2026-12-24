@@ -1,0 +1,919 @@
+#!/usr/bin/lua
+-- X28 DNS Control backend. UCI holds pending policy; applied.json is the rollback snapshot.
+
+local ROOT = os.getenv("X28_DNS_CONTROL_ROOT") or ""
+local UCI_CONFIG = os.getenv("X28_DNS_CONTROL_UCI")
+local uci = require("luci.model.uci").cursor(UCI_CONFIG)
+local json = require("luci.jsonc")
+local fs = require("nixio.fs")
+local nixio = require("nixio")
+local sys = require("luci.sys")
+
+local CONFIG = "x28-dns-control"
+local ETC = ROOT .. "/etc"
+-- /var is tmpfs on OpenWrt; applied state and the geosite database must survive reboot.
+local VAR = ETC .. "/x28-dns-control"
+local TMP = ROOT .. "/tmp"
+local RUN = TMP .. "/x28-dns-control"
+local APPLIED = VAR .. "/applied.json"
+local GEODIR = VAR .. "/geosite"
+local GEOMETA = GEODIR .. "/current.json"
+local GEOPENDING = GEODIR .. "/pending.txt"
+local GEOPENDING_META = GEODIR .. "/pending.json"
+local HEALTH = RUN .. "/health.json"
+local MAIN_POLICY = TMP .. "/dnsmasq.d/x28-dns-control.conf"
+local PERSIST_MAIN = VAR .. "/main-policy.conf"
+local DIRECT_POLICY = VAR .. "/direct-policy.conf"
+local DIRECT_CONF = VAR .. "/direct-dnsmasq.conf"
+local CANDIDATE = VAR .. "/candidate"
+local MAIN_CANDIDATE = CANDIDATE .. "/main.conf"
+local DIRECT_CANDIDATE = CANDIDATE .. "/direct.conf"
+local CONF_CANDIDATE = CANDIDATE .. "/resolver.conf"
+local DIRECT_PID = RUN .. "/direct-dnsmasq.pid"
+local DNSMASQ = os.getenv("X28_DNS_CONTROL_DNSMASQ") or "/usr/sbin/dnsmasq"
+
+local function fail(message)
+	io.write(json.stringify({ error = tostring(message) }), "\n")
+	os.exit(1)
+end
+
+local function read(path)
+	return fs.readfile(path) or ""
+end
+
+local function parse_file(path)
+	local content = read(path)
+	if content == "" then return nil end
+	local ok, value = pcall(json.parse, content)
+	return ok and value or nil
+end
+
+local function write(path, content)
+	local parent, name = path:match("^(.*)/([^/]+)$")
+	if parent and not fs.stat(parent) then fs.mkdirr(parent) end
+	-- Dot-prefixed temp name so dnsmasq's conf-dir never reads a partial file.
+	local tmp = (parent and (parent .. "/." .. name) or ("." .. name)) .. ".tmp." .. tostring(nixio.getpid())
+	if not fs.writefile(tmp, content) then fail("Cannot write " .. path) end
+	if not fs.rename(tmp, path) then
+		fs.unlink(tmp)
+		fail("Cannot replace " .. path)
+	end
+end
+
+local function shell_quote(value)
+	return "'" .. tostring(value):gsub("'", "'\\''") .. "'"
+end
+
+local function command_line(args)
+	local line = table.concat(args, " ")
+	if ROOT ~= "" then line = line:gsub("^([/a-z0-9_.%-]+)", function(path)
+		local name = path:match("([^/]+)$")
+		if path:sub(1, 1) == "/" and fs.access(ROOT .. "/bin/" .. name, "r") then return ROOT .. "/bin/" .. name end
+		if path:sub(1, 1) == "/" and fs.access(ROOT .. path, "r") then return ROOT .. path end
+		return path
+	end) end
+	return line
+end
+
+local function run(args)
+	local ok, _, code = os.execute(command_line(args))
+	if type(ok) == "number" then return ok == 0, ok end
+	return ok == true, code or 0
+end
+
+local function output(args)
+	local handle = io.popen(command_line(args) .. " 2>/dev/null")
+	if not handle then return "" end
+	local result = handle:read("*a") or ""
+	handle:close()
+	return result:gsub("%s+$", "")
+end
+
+local function flag(value)
+	return (value == "1" or value == 1 or value == true) and 1 or 0
+end
+
+local function valid_domain(value)
+	if type(value) ~= "string" or #value < 3 or #value > 253 then return false end
+	if not value:match("^[%l%d][%l%d%.%-]*[%l%d]$") or not value:find("%.") then return false end
+	if value:find("%.%.") or value:find("%-%.") or value:find("%.%-") then return false end
+	for label in value:gmatch("[^%.]+") do
+		if #label > 63 or label:match("^%-") or label:match("%-$") then return false end
+	end
+	return true
+end
+
+local function valid_geosite_domain(value)
+	if valid_domain(value) then return true end
+	-- Upstream list includes TLD entries such as "ir" and "xn--mgba3a4f16a".
+	return type(value) == "string" and #value >= 2 and #value <= 63
+		and value:match("^[%l%d][%l%d%-]*[%l%d]$") ~= nil
+end
+
+local function valid_mac(value)
+	if type(value) ~= "string" or not value:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") then return false end
+	return value:lower() == value
+end
+
+local function valid_ipv4(value)
+	if type(value) ~= "string" then return false end
+	local a, b, c, d = value:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+	if not a then return false end
+	for _, octet in ipairs({ a, b, c, d }) do
+		if #octet > 1 and octet:match("^0") then return false end
+		if tonumber(octet) > 255 then return false end
+	end
+	return true
+end
+
+local function valid_profile(value)
+	return value == "Personal" or value == "Work" or value == "Direct"
+end
+
+local function valid_scope(value)
+	return value == "All devices" or value == "Personal profile" or value == "Work profile"
+end
+
+local function settings()
+	return {
+		enabled = uci:get(CONFIG, "settings", "enabled") ~= "0" and 1 or 0,
+		protection = uci:get(CONFIG, "settings", "protection") ~= "0" and 1 or 0,
+		geosite_enabled = uci:get(CONFIG, "settings", "geosite_enabled") == "1" and 1 or 0,
+		geosite_source = uci:get(CONFIG, "settings", "geosite_source") or "lite"
+	}
+end
+
+local function domains()
+	local result = {}
+	uci:foreach(CONFIG, "domain", function(section)
+		local domain = {
+			id = section[".name"], name = section.domain, route = section.route,
+			scope = section.scope, protect = flag(section.protect)
+		}
+		if valid_domain(domain.name) and (domain.route == "XODNS" or domain.route == "Direct" or domain.route == "Blocked")
+			and valid_scope(domain.scope) then
+			if domain.route ~= "XODNS" then domain.protect = 0 end
+			result[#result + 1] = domain
+		end
+	end)
+	table.sort(result, function(a, b) return a.name < b.name end)
+	return result
+end
+
+local function reservations()
+	local result = {}
+	uci:foreach(CONFIG, "device", function(section)
+		local device = {
+			id = section[".name"], mac = section.mac, ip = section.ip,
+			profile = section.profile, name = section.name
+		}
+		if valid_mac(device.mac) and valid_ipv4(device.ip) and valid_profile(device.profile) then
+			result[#result + 1] = device
+		end
+	end)
+	return result
+end
+
+local function leases()
+	local result, seen, by_mac = {}, {}, {}
+	for _, reservation in ipairs(reservations()) do by_mac[reservation.mac] = reservation end
+	for line in read(ROOT .. "/tmp/dhcp.leases"):gmatch("[^\n]+") do
+		local _, mac, ip, name = line:match("^(%S+)%s+(%S+)%s+(%S+)%s+(%S+)")
+		mac = mac and mac:lower()
+		if valid_mac(mac) and valid_ipv4(ip) and not seen[mac] then
+			seen[mac] = true
+			local saved = by_mac[mac]
+			result[#result + 1] = {
+				id = "lease-" .. mac:gsub(":", ""), mac = mac, ip = ip,
+				name = name ~= "*" and name or "Unnamed device",
+				profile = saved and saved.profile or "Personal", reserved = saved and 1 or 0,
+				network = "LAN / FYM networks"
+			}
+		end
+	end
+	for _, saved in ipairs(reservations()) do
+		if not seen[saved.mac] then
+			result[#result + 1] = {
+				id = "saved-" .. saved.mac:gsub(":", ""), mac = saved.mac, ip = saved.ip,
+				name = saved.name and saved.name ~= "" and saved.name or "Reserved device",
+				profile = saved.profile, reserved = 1, network = "LAN / FYM networks", offline = 1
+			}
+		end
+	end
+	table.sort(result, function(a, b) return a.ip < b.ip end)
+	return result
+end
+
+local function probe(port, domain, server)
+	local started = sys.uptime()
+	local text = output({ "/usr/bin/dig", "+time=1", "+tries=1", "+short", "@" .. shell_quote(server or "127.0.0.1"), "-p", tostring(port), shell_quote(domain), "A" })
+	local elapsed = math.max(0, math.floor((sys.uptime() - started) * 1000 + 0.5))
+	local address
+	for line in text:gmatch("[^\n]+") do
+		line = line:match("^%s*(.-)%s*$")
+		if valid_ipv4(line) then address = line break end
+	end
+	return address ~= nil, elapsed, address
+end
+
+local function health_state(refresh)
+	if not refresh and fs.access(HEALTH, "r") then
+		local cached = parse_file(HEALTH)
+		if type(cached) == "table" and type(cached.listeners) == "table"
+			and tonumber(cached.checked_at) and os.time() - tonumber(cached.checked_at) < 30 then return cached end
+	end
+	local first_ok, first_ms = probe(5053, "linkedin.com")
+	local second_ok, second_ms = probe(5054, "linkedin.com")
+	local plain_first_ok, plain_first_ms = probe(53, "linkedin.com", "85.208.255.71")
+	local plain_second_ok, plain_second_ms = probe(53, "linkedin.com", "85.208.255.182")
+	local fallback_ok, fallback_ms = probe(5353, "apple.com")
+	local state = {
+		healthy = first_ok or second_ok or plain_first_ok or plain_second_ok,
+		listeners = {
+			{ port = 5053, healthy = first_ok, latency = first_ms },
+			{ port = 5054, healthy = second_ok, latency = second_ms },
+			{ server = "85.208.255.71", port = 53, healthy = plain_first_ok, latency = plain_first_ms },
+			{ server = "85.208.255.182", port = 53, healthy = plain_second_ok, latency = plain_second_ms }
+		},
+		fallback = fallback_ok and "Healthy" or "Unavailable",
+		fallback_latency = fallback_ms,
+		checked_at = os.time()
+	}
+	write(HEALTH, json.stringify(state))
+	return state
+end
+
+local function geosite_state()
+	local meta = parse_file(GEOMETA) or {}
+	local pending_meta = parse_file(GEOPENDING_META)
+	local pending = fs.access(GEOPENDING, "r") and type(pending_meta) == "table"
+	local shown = pending and pending_meta or meta
+	return {
+		enabled = settings().geosite_enabled == 1, source = settings().geosite_source,
+		status = (fs.access(GEODIR .. "/current.txt", "r") or pending) and "ready" or "empty",
+		count = tonumber(shown.count) or 0, updated_at = tonumber(shown.updated_at) or 0,
+		url = shown.url or "", sha256 = shown.sha256 or "",
+		pending = pending and 1 or 0,
+		rollback_available = fs.access(GEODIR .. "/previous.txt", "r") and 1 or 0,
+		previous_count = tonumber(meta.previous_count) or 0,
+		samples = { "digikala.com", "snapp.ir", "shaparak.ir" }
+	}
+end
+
+local function dirty()
+	return output({ "/sbin/uci", UCI_CONFIG and ("-c " .. shell_quote(UCI_CONFIG)) or "", "changes", CONFIG }) ~= ""
+end
+
+local function job_state()
+	if not fs.access(RUN .. "/job.pid") then return nil end
+	if not fs.access(RUN .. "/job.done") then
+		local pid = tonumber(read(RUN .. "/job.pid"))
+		if pid and run({ "kill", "-0", tostring(pid), ">/dev/null 2>&1" }) then return { running = 1 } end
+		return { running = 0, ok = 0, error = "The background operation did not finish; check the system log." }
+	end
+	local code = tonumber(read(RUN .. "/job.done")) or 1
+	local out, err = read(RUN .. "/job.out"), read(RUN .. "/job.err")
+	local message
+	if code ~= 0 then
+		local parsed = parse_file(RUN .. "/job.out")
+		if type(parsed) == "table" and parsed.error then message = parsed.error
+		elseif err ~= "" then message = err
+		elseif out ~= "" then message = out
+		else message = "The background operation failed." end
+	end
+	return { running = 0, ok = code == 0 and 1 or 0, error = message }
+end
+
+local function snapshot()
+	local health = health_state(false)
+	local latency = 0
+	for _, listener in ipairs(health.listeners) do
+		if listener.healthy and (latency == 0 or listener.latency < latency) then latency = listener.latency end
+	end
+	return {
+		production = 1, health_state = health.healthy and "healthy" or "outage", healthy = health.healthy and 1 or 0, protection = settings().protection,
+		enabled = settings().enabled, dirty = dirty() and 1 or 0,
+		xodnsLatency = latency, ipSync = "Not verifiable from router", fallback = health.fallback,
+		listeners = health.listeners, checked_at = health.checked_at, job = job_state(),
+		devices = leases(), domains = domains(), geosite = geosite_state(),
+		mac = { integration = "snapp-dns", visibility = "Router cannot inspect the Mac, Cisco connection or managed scopes." }
+	}
+end
+
+local function print_status(refresh)
+	if refresh then health_state(true) end
+	io.write(json.stringify(snapshot()), "\n")
+end
+
+local function load_applied()
+	local state = parse_file(APPLIED)
+	if type(state) ~= "table" or type(state.domains) ~= "table" or type(state.devices) ~= "table" then
+		return { settings = { enabled = 0, protection = 1, geosite_enabled = 0, geosite_source = "lite" }, domains = {}, devices = {} }
+	end
+	for index = #state.domains, 1, -1 do
+		local domain = state.domains[index]
+		if type(domain) ~= "table" or not valid_domain(domain.name) or not valid_scope(domain.scope)
+			or (domain.route ~= "XODNS" and domain.route ~= "Direct" and domain.route ~= "Blocked") then
+			table.remove(state.domains, index)
+		end
+	end
+	for index = #state.devices, 1, -1 do
+		local device = state.devices[index]
+		if type(device) ~= "table" or not valid_mac(device.mac) or not valid_ipv4(device.ip) or not valid_profile(device.profile) then
+			table.remove(state.devices, index)
+		end
+	end
+	return state
+end
+
+local function rule_lines(domain, health, protection)
+	local lines = {}
+	local suffix = domain.scope == "Personal profile" and " (Personal only)" or domain.scope == "Work profile" and " (Work only)" or ""
+	if domain.route == "Blocked" then
+		lines[#lines + 1] = "address=/" .. domain.name .. "/ # X28 Blocked" .. suffix
+	elseif domain.route == "Direct" then
+		lines[#lines + 1] = "server=/" .. domain.name .. "/127.0.0.1#5353 # X28 Direct" .. suffix
+	elseif health.healthy then
+		-- Work XODNS exceptions remain direct; other Work domains use XODNS by default.
+		-- Personal and Work both use XODNS by default; only Direct devices bypass it.
+		if domain.scope == "Work profile" and domain.route == "XODNS" then
+			for _, listener in ipairs(health.listeners or {}) do
+				if listener.healthy then
+					local upstream = listener.server or ("127.0.0.1#" .. tostring(listener.port))
+					lines[#lines + 1] = "server=/" .. domain.name .. "/" .. upstream .. " # XODNS" .. suffix
+				end
+			end
+		end
+	elseif domain.protect == 1 and protection == 1 then
+		lines[#lines + 1] = "address=/" .. domain.name .. "/ # Protected XODNS outage" .. suffix
+	else
+		lines[#lines + 1] = "server=/" .. domain.name .. "/127.0.0.1#5353 # XODNS outage fallback" .. suffix
+	end
+	return lines
+end
+
+local function generate_policy(applied, health, geosite_file)
+	local main = { "# Generated by x28-dns-control; do not edit." }
+	local direct = { "# Direct resolver: All-devices, Work and Iranian rules only." }
+	local enabled = not applied.settings or applied.settings.enabled ~= 0
+	local protection = applied.settings and applied.settings.protection or 1
+	if not enabled then return table.concat(main, "\n") .. "\n", table.concat(direct, "\n") .. "\n" end
+	-- Personal uses XODNS by default; no-forward clears UCI defaults, not scoped rules.
+	if health.healthy then
+		for _, listener in ipairs(health.listeners or {}) do
+			if listener.healthy then
+				local upstream = listener.server or ("127.0.0.1#" .. tostring(listener.port))
+				main[#main + 1] = "server=" .. upstream .. " # XODNS Personal default"
+			end
+		end
+	end
+	geosite_file = geosite_file or (GEODIR .. "/current.txt")
+	-- dnsmasq treats repeated server=/name/ lines as extra upstreams, not overrides,
+	-- so an explicit rule's name must be excluded from the database lines.
+	local main_explicit, direct_explicit = {}, {}
+	for _, domain in ipairs(applied.domains or {}) do
+		if domain.scope ~= "Work profile" then main_explicit[domain.name] = true end
+		if domain.scope ~= "Personal profile" then direct_explicit[domain.name] = true end
+	end
+	if applied.settings and applied.settings.geosite_enabled == 1 and fs.access(geosite_file, "r") then
+		for domain in read(geosite_file):gmatch("[^\n]+") do
+			if valid_geosite_domain(domain) then
+				local line = "server=/" .. domain .. "/127.0.0.1#5353 # Iranian database"
+				if not direct_explicit[domain] then direct[#direct + 1] = line end
+				if not main_explicit[domain] then main[#main + 1] = line end
+			end
+		end
+	end
+	for _, domain in ipairs(applied.domains or {}) do
+		if domain.scope == "Work profile" and domain.route == "Direct" then
+			for _, line in ipairs(rule_lines(domain, health, protection)) do direct[#direct + 1] = line end
+		end
+		if domain.scope ~= "Work profile" or domain.route ~= "XODNS" then
+			for _, line in ipairs(rule_lines(domain, health, protection)) do main[#main + 1] = line end
+		end
+	end
+	return table.concat(main, "\n") .. "\n", table.concat(direct, "\n") .. "\n"
+end
+
+local function direct_config(policy)
+	local lan_ip = uci:get("network", "lan", "ipaddr")
+	if not valid_ipv4(lan_ip) then fail("Cannot determine a valid LAN address for the direct resolver") end
+	return table.concat({
+		"# Generated by x28-dns-control.",
+		"port=5354", "listen-address=127.0.0.1," .. lan_ip, "bind-interfaces",
+		"no-resolv", "strict-order", "domain-needed", "bogus-priv",
+		"server=127.0.0.1#5353", "server=1.1.1.1", "server=8.8.8.8",
+		"conf-file=" .. (policy or DIRECT_POLICY), "pid-file=" .. DIRECT_PID,
+		"user=dnsmasq", "group=dnsmasq", "cache-size=1000", "edns-packet-max=1232", ""
+	}, "\n")
+end
+
+local function validate_configs(main, direct, conf)
+	local check = RUN .. "/validate"
+	fs.mkdirr(check)
+	write(check .. "/main.conf", "port=0\nconf-file=" .. main .. "\n")
+	write(check .. "/direct.conf", "port=0\nconf-file=" .. direct .. "\n")
+	if not run({ DNSMASQ, "--test", "--conf-file=" .. shell_quote(check .. "/main.conf"), ">/dev/null 2>&1" }) then
+		return false, "Generated main DNS policy failed dnsmasq --test"
+	end
+	if not run({ DNSMASQ, "--test", "--conf-file=" .. shell_quote(check .. "/direct.conf"), ">/dev/null 2>&1" }) then
+		return false, "Generated direct DNS policy failed dnsmasq --test"
+	end
+	if not run({ DNSMASQ, "--test", "--conf-file=" .. shell_quote(conf), ">/dev/null 2>&1" }) then
+		return false, "Direct resolver configuration failed dnsmasq --test"
+	end
+	return true
+end
+
+local function uci_ok(result, message)
+	if not result then fail(message or "UCI operation failed") end
+	return result
+end
+
+local function has_section(config, kind, name)
+	local found = false
+	uci:foreach(config, kind, function(section)
+		if section[".name"] == name then found = true end
+	end)
+	return found
+end
+
+local function sync_reservations(devices)
+	local existing = {}
+	uci:foreach("dhcp", "host", function(section)
+		if section[".name"]:match("^x28_dns_") then existing[section[".name"]] = true end
+	end)
+	local keep = {}
+	for _, device in ipairs(devices) do
+		local section = "x28_dns_" .. device.mac:gsub(":", "")
+		keep[section] = true
+		-- ubus UCI returns NOT_FOUND deleting an absent section and fails re-adding an existing name.
+		if existing[section] then
+			if not uci:delete("dhcp", section) then return false, "Cannot replace DHCP reservation" end
+		end
+		if not uci:set("dhcp", section, "host") then return false, "Cannot create DHCP reservation" end
+		if not uci:set("dhcp", section, "name", "x28-" .. device.mac:gsub(":", "")) then return false, "Cannot name DHCP reservation" end
+		if not uci:set("dhcp", section, "mac", device.mac) then return false, "Cannot save reservation MAC" end
+		if not uci:set("dhcp", section, "ip", device.ip) then return false, "Cannot save reservation IP" end
+		if not uci:set("dhcp", section, "dns", "1") then return false, "Cannot save reservation DNS name" end
+	end
+	for section in pairs(existing) do
+		if not keep[section] and not uci:delete("dhcp", section) then
+			return false, "Cannot remove stale DHCP reservation"
+		end
+	end
+	return true
+end
+
+local function restore_file(path, content)
+	if content and content ~= "" then write(path, content) else fs.unlink(path) end
+end
+
+local function verify_dns(applied)
+	local lan_ip = uci:get("network", "lan", "ipaddr")
+	if not valid_ipv4(lan_ip) then return false end
+	local main_ok = probe(53, "apple.com", lan_ip)
+	local fallback_ok = probe(5353, "apple.com")
+	if not fs.access(DIRECT_CONF, "r") then return main_ok and fallback_ok end
+	local direct_ok = probe(5354, "apple.com", lan_ip)
+	local direct_domain
+	for _, domain in ipairs(applied.domains or {}) do
+		if domain.route == "Direct" and domain.scope ~= "Personal profile" then direct_domain = domain.name break end
+	end
+	local policy_ok = not direct_domain or probe(5354, direct_domain, lan_ip)
+	return main_ok and direct_ok and fallback_ok and policy_ok
+end
+
+-- procd starts services asynchronously; allow dnsmasq time to load a large policy.
+local function verify_dns_ready(applied)
+	for attempt = 1, 6 do
+		if verify_dns(applied) then return true end
+		if attempt < 6 then os.execute("sleep 1") end
+	end
+	return false
+end
+
+local function restart_services(applied)
+	local main_ok = run({ "/etc/init.d/dnsmasq", "restart", ">/dev/null 2>&1" })
+	local direct_ok = run({ "/etc/init.d/x28-dns-control-direct", "restart", ">/dev/null 2>&1" })
+	local firewall_ok = run({ "/usr/libexec/x28-dns-control-firewall", ">/dev/null 2>&1" })
+	return main_ok and direct_ok and firewall_ok and verify_dns_ready(applied)
+end
+
+local function clear_firewall()
+	return run({ "/usr/libexec/x28-dns-control-firewall", "clear", ">/dev/null 2>&1" })
+end
+
+local function apply_changes(applied, health)
+	local force_dns = uci:get("https-dns-proxy", "config", "force_dns")
+	if force_dns and force_dns ~= false and force_dns ~= "0" then
+		fail("Set https-dns-proxy.config.force_dns='0' before applying DNS Control policy")
+	end
+	local update = uci:get("https-dns-proxy", "config", "dnsmasq_config_update")
+	if update and update ~= false and update ~= "-" then
+		fail("Set https-dns-proxy.config.dnsmasq_config_update='-' before applying DNS Control policy")
+	end
+	local old = {
+		main = fs.access(MAIN_POLICY, "r") and read(MAIN_POLICY) or nil,
+		persist_main = fs.access(PERSIST_MAIN, "r") and read(PERSIST_MAIN) or nil,
+		direct = fs.access(DIRECT_POLICY, "r") and read(DIRECT_POLICY) or nil,
+		conf = fs.access(DIRECT_CONF, "r") and read(DIRECT_CONF) or nil,
+		dhcp = read(ETC .. "/config/dhcp"), config = read(ETC .. "/config/" .. CONFIG),
+		dhcp_delta = fs.access(TMP .. "/.uci/dhcp", "r") and read(TMP .. "/.uci/dhcp") or nil,
+		config_delta = fs.access(TMP .. "/.uci/" .. CONFIG, "r") and read(TMP .. "/.uci/" .. CONFIG) or nil,
+		applied = fs.access(APPLIED, "r") and read(APPLIED) or nil,
+		current = fs.access(GEODIR .. "/current.txt", "r") and read(GEODIR .. "/current.txt") or nil,
+		current_meta = fs.access(GEOMETA, "r") and read(GEOMETA) or nil,
+		previous = fs.access(GEODIR .. "/previous.txt", "r") and read(GEODIR .. "/previous.txt") or nil,
+		previous_meta = fs.access(GEODIR .. "/previous.json", "r") and read(GEODIR .. "/previous.json") or nil,
+		pending = fs.access(GEOPENDING, "r") and read(GEOPENDING) or nil,
+		pending_meta = fs.access(GEOPENDING_META, "r") and read(GEOPENDING_META) or nil
+	}
+	local active_geosite = old.pending and GEOPENDING or nil
+	local main, direct = generate_policy(applied, health, active_geosite)
+	local conf = direct_config()
+	write(MAIN_CANDIDATE, main)
+	write(DIRECT_CANDIDATE, direct)
+	write(CONF_CANDIDATE, direct_config(DIRECT_CANDIDATE))
+	local ok, message = validate_configs(MAIN_CANDIDATE, DIRECT_CANDIDATE, CONF_CANDIDATE)
+	if not ok then fail(message) end
+	local synced, sync_error = sync_reservations(applied.devices or {})
+	if not synced then
+		uci:revert("dhcp")
+		restore_file(TMP .. "/.uci/dhcp", old.dhcp_delta)
+		fail(sync_error)
+	end
+	if not uci:commit("dhcp") then
+		uci:revert("dhcp")
+		restore_file(TMP .. "/.uci/dhcp", old.dhcp_delta)
+		fail("Cannot save DHCP reservations; no DNS restart was requested")
+	end
+	if not uci:commit(CONFIG) then
+		uci:revert("dhcp")
+		uci:revert(CONFIG)
+		restore_file(ETC .. "/config/dhcp", old.dhcp)
+		restore_file(ETC .. "/config/" .. CONFIG, old.config)
+		restore_file(TMP .. "/.uci/dhcp", old.dhcp_delta)
+		restore_file(TMP .. "/.uci/" .. CONFIG, old.config_delta)
+		fail("Cannot commit DNS Control configuration; no DNS restart was requested")
+	end
+	if old.pending then
+		local old_meta = parse_file(GEOMETA) or {}
+		local new_meta = parse_file(GEOPENDING_META) or {}
+		new_meta.previous_count = tonumber(old_meta.count) or 0
+		if old.current then
+			write(GEODIR .. "/previous.txt", old.current)
+			write(GEODIR .. "/previous.json", old.current_meta or json.stringify(old_meta))
+		end
+		write(GEODIR .. "/current.txt", old.pending)
+		write(GEOMETA, json.stringify(new_meta))
+		fs.unlink(GEOPENDING)
+		fs.unlink(GEOPENDING_META)
+	end
+	write(MAIN_POLICY, main)
+	write(PERSIST_MAIN, main)
+	write(DIRECT_POLICY, direct)
+	write(DIRECT_CONF, conf)
+	write(APPLIED, json.stringify(applied))
+	if not restart_services(applied) then
+		uci:revert("dhcp")
+		uci:revert(CONFIG)
+		restore_file(ETC .. "/config/dhcp", old.dhcp)
+		restore_file(ETC .. "/config/" .. CONFIG, old.config)
+		restore_file(TMP .. "/.uci/dhcp", old.dhcp_delta)
+		restore_file(TMP .. "/.uci/" .. CONFIG, old.config_delta)
+		restore_file(MAIN_POLICY, old.main)
+		restore_file(PERSIST_MAIN, old.persist_main)
+		restore_file(DIRECT_POLICY, old.direct)
+		restore_file(DIRECT_CONF, old.conf)
+		restore_file(APPLIED, old.applied)
+		restore_file(GEODIR .. "/current.txt", old.current)
+		restore_file(GEOMETA, old.current_meta)
+		restore_file(GEODIR .. "/previous.txt", old.previous)
+		restore_file(GEODIR .. "/previous.json", old.previous_meta)
+		restore_file(GEOPENDING, old.pending)
+		restore_file(GEOPENDING_META, old.pending_meta)
+		local previous = load_applied()
+		local main_restored = run({ "/etc/init.d/dnsmasq", "restart", ">/dev/null 2>&1" })
+		local direct_restored = run({ "/etc/init.d/x28-dns-control-direct", "restart", ">/dev/null 2>&1" })
+		local firewall_ok
+		if old.applied then
+			firewall_ok = run({ "/usr/libexec/x28-dns-control-firewall", ">/dev/null 2>&1" })
+		else
+			firewall_ok = clear_firewall()
+		end
+		local dns_restored = main_restored and direct_restored and verify_dns_ready(previous)
+		if not dns_restored or not firewall_ok then
+			fail("Apply failed and automatic rollback is incomplete; manual DNS/firewall recovery is required")
+		end
+		fail("Apply failed; previous DNS configuration and firewall state were restored")
+	end
+end
+
+local function geo_url(source)
+	if source == "lite" then return "https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/release/ir-lite.txt" end
+	if source == "full" then return "https://raw.githubusercontent.com/Chocolate4U/Iran-v2ray-rules/release/ir.txt" end
+	fail("Geosite source must be lite or full")
+end
+
+local function cleanup_geosite_candidate(candidate)
+	fs.unlink(candidate)
+	fs.unlink(GEOPENDING .. ".tmp")
+end
+
+local function validate_geosite_file(path)
+	local staged = GEOPENDING .. ".tmp"
+	local out = io.open(staged, "w")
+	if not out then fail("Cannot stage geosite database") end
+	local count, seen = 0, {}
+	for line in read(path):gmatch("[^\r\n]+") do
+		local domain = line:match("^domain:(%S+)$")
+		if not domain or not valid_geosite_domain(domain) or seen[domain] then
+			out:close()
+			cleanup_geosite_candidate(path)
+			fail("Geosite validation failed; the current database was not changed")
+		end
+		seen[domain] = true
+		out:write(domain, "\n")
+		count = count + 1
+	end
+	out:close()
+	if count < 1000 or count > 100000 then
+		cleanup_geosite_candidate(path)
+		fail("Geosite entry count is outside the supported range; the current database was not changed")
+	end
+	return count
+end
+
+local function validate_geo_policy(geosite_file)
+	local applied = load_applied()
+	applied.settings = settings()
+	if geosite_file then applied.settings.geosite_enabled = 1 end
+	applied.domains = domains()
+	applied.devices = reservations()
+	local health = health_state(true)
+	local main, direct = generate_policy(applied, health, geosite_file)
+	write(MAIN_CANDIDATE, main)
+	write(DIRECT_CANDIDATE, direct)
+	write(CONF_CANDIDATE, direct_config(DIRECT_CANDIDATE))
+	return validate_configs(MAIN_CANDIDATE, DIRECT_CANDIDATE, CONF_CANDIDATE)
+end
+
+local function download_geosite(source)
+	local url = geo_url(source)
+	local candidate = RUN .. "/geosite-candidate.txt"
+	fs.mkdirr(GEODIR)
+	if not run({ "/usr/bin/curl", "--fail", "--silent", "--show-error", "--location", "--connect-timeout", "10", "--max-time", "20", "--max-filesize", "4194304", "--proto", "=https", "--output", shell_quote(candidate), shell_quote(url) }) then
+		cleanup_geosite_candidate(candidate)
+		fail("Geosite download failed; the current database was not changed")
+	end
+	local count = validate_geosite_file(candidate)
+	-- Rename within /etc: /tmp (tmpfs) -> /etc (overlay) is cross-filesystem (EXDEV).
+	if not fs.rename(GEOPENDING .. ".tmp", GEOPENDING) then
+		cleanup_geosite_candidate(candidate)
+		fail("Cannot stage geosite database; the current database was not changed")
+	end
+	local sha = output({ "/usr/bin/sha256sum", shell_quote(GEOPENDING) }):match("^(%x+)")
+	write(GEOPENDING_META, json.stringify({
+		source = source, url = url, count = count, updated_at = os.time(), sha256 = sha
+	}))
+	local ok, message = validate_geo_policy(GEOPENDING)
+	if not ok then
+		fs.unlink(GEOPENDING)
+		fs.unlink(GEOPENDING_META)
+		cleanup_geosite_candidate(candidate)
+		fail(message .. "; the current database was not changed")
+	end
+	cleanup_geosite_candidate(candidate)
+	uci_ok(uci:set(CONFIG, "settings", "geosite_enabled", "1"), "Cannot save geosite setting")
+	uci_ok(uci:set(CONFIG, "settings", "geosite_source", source), "Cannot save geosite source")
+end
+
+local function rollback_geosite()
+	local previous = GEODIR .. "/previous.txt"
+	local previous_meta_path = GEODIR .. "/previous.json"
+	if not fs.access(previous, "r") then fail("No last-known-good geosite database is available") end
+	write(GEOPENDING, read(previous))
+	local meta = parse_file(previous_meta_path) or {}
+	write(GEOPENDING_META, json.stringify(meta))
+	local ok, message = validate_geo_policy(GEOPENDING)
+	if not ok then
+		fs.unlink(GEOPENDING)
+		fs.unlink(GEOPENDING_META)
+		fail(message)
+	end
+	if meta.source == "lite" or meta.source == "full" then
+		uci_ok(uci:set(CONFIG, "settings", "geosite_source", meta.source), "Cannot save geosite source")
+	end
+	uci_ok(uci:set(CONFIG, "settings", "geosite_enabled", "1"), "Cannot save geosite setting")
+end
+
+local function find_device(id)
+	for _, device in ipairs(leases()) do if device.id == id then return device end end
+end
+
+local command = arg[1] or "status"
+fs.mkdirr(RUN)
+if command ~= "status" and command ~= "firewall-rules" and command ~= "job" and ROOT == "" and os.getenv("X28_DNS_CONTROL_LOCKED") ~= "1" then
+	local quoted = {}
+	for _, value in ipairs(arg) do quoted[#quoted + 1] = shell_quote(value) end
+	-- The locked wrapper owns the single flock; taking it here too would deadlock.
+	local result = os.execute("/usr/sbin/x28-dns-control-locked " .. table.concat(quoted, " "))
+	if type(result) == "number" then
+		local code = math.floor(result / 256)
+		os.exit(result == 0 and 0 or (code ~= 0 and code or 1))
+	end
+	os.exit(result and 0 or 1)
+end
+
+if command == "status" then
+	print_status(arg[2] == "refresh")
+elseif command == "reserve" then
+	local device, profile = find_device(arg[2] or ""), arg[3]
+	if not device then fail("Device not found in current DHCP leases") end
+	if not valid_profile(profile) then fail("Invalid profile") end
+	local section = "device_" .. device.mac:gsub(":", "")
+	if not has_section(CONFIG, "device", section) then
+		uci_ok(uci:set(CONFIG, section, "device"), "Cannot create device policy")
+	end
+	uci_ok(uci:set(CONFIG, section, "mac", device.mac), "Cannot save device MAC")
+	uci_ok(uci:set(CONFIG, section, "ip", device.ip), "Cannot save device IP")
+	uci_ok(uci:set(CONFIG, section, "name", device.name), "Cannot save device name")
+	uci_ok(uci:set(CONFIG, section, "profile", profile), "Cannot save device profile")
+	print_status(false)
+elseif command == "profile" then
+	local device, profile = find_device(arg[2] or ""), arg[3]
+	if not device or device.reserved ~= 1 then fail("Device is missing or not reserved") end
+	if not valid_profile(profile) then fail("Invalid profile") end
+	uci_ok(uci:set(CONFIG, "device_" .. device.mac:gsub(":", ""), "profile", profile), "Cannot save device profile")
+	print_status(false)
+elseif command == "domain-set" then
+	local original, name, route, scope, protect = arg[2] or "", (arg[3] or ""):lower(), arg[4], arg[5], arg[6]
+	if not valid_domain(name) then fail("Enter a valid domain such as example.com, without a path.") end
+	if route ~= "XODNS" and route ~= "Direct" and route ~= "Blocked" then fail("Invalid route") end
+	if not valid_scope(scope) then fail("Invalid scope") end
+	if protect ~= "0" and protect ~= "1" then fail("Invalid protection flag") end
+	if route ~= "XODNS" then protect = "0" end
+	local target
+	uci:foreach(CONFIG, "domain", function(section)
+		if section.domain == name and section.domain ~= original then fail("This domain already has a rule. Edit the existing rule instead.") end
+		if original ~= "" and section.domain == original then target = section[".name"] end
+	end)
+	if original ~= "" and not target then fail("Original domain not found") end
+	target = target or uci_ok(uci:add(CONFIG, "domain"), "Cannot add domain rule")
+	uci_ok(uci:set(CONFIG, target, "domain", name), "Cannot save domain")
+	uci_ok(uci:set(CONFIG, target, "route", route), "Cannot save route")
+	uci_ok(uci:set(CONFIG, target, "scope", scope), "Cannot save scope")
+	uci_ok(uci:set(CONFIG, target, "protect", protect), "Cannot save protection")
+	print_status(false)
+elseif command == "domain-delete" then
+	local target
+	uci:foreach(CONFIG, "domain", function(section) if section.domain == arg[2] then target = section[".name"] end end)
+	if not target then fail("Domain not found") end
+	uci_ok(uci:delete(CONFIG, target), "Cannot delete domain")
+	print_status(false)
+elseif command == "protection" then
+	if arg[2] ~= "0" and arg[2] ~= "1" then fail("Protection must be 0 or 1") end
+	uci_ok(uci:set(CONFIG, "settings", "protection", arg[2]), "Cannot save protection")
+	print_status(false)
+elseif command == "geosite-set" then
+	if arg[2] ~= "0" and arg[2] ~= "1" then fail("Geosite enabled must be 0 or 1") end
+	local source = arg[3] or settings().geosite_source or "lite"
+	geo_url(source)
+	uci_ok(uci:set(CONFIG, "settings", "geosite_enabled", arg[2]), "Cannot save geosite setting")
+	uci_ok(uci:set(CONFIG, "settings", "geosite_source", source), "Cannot save geosite source")
+	print_status(false)
+elseif command == "geosite-update" then
+	download_geosite(arg[2] or settings().geosite_source)
+	print_status(false)
+elseif command == "geosite-rollback" then
+	rollback_geosite()
+	print_status(false)
+elseif command == "apply" then
+	local applied = { settings = settings(), domains = domains(), devices = reservations() }
+	apply_changes(applied, health_state(true))
+	print_status(false)
+elseif command == "refresh" then
+	if fs.access(APPLIED, "r") then
+		local applied = load_applied()
+		local persist = fs.access(PERSIST_MAIN, "r") and read(PERSIST_MAIN) or nil
+		local main_present = fs.access(MAIN_POLICY, "r")
+		local old = {
+			main = main_present and read(MAIN_POLICY) or persist,
+			persist_main = persist,
+			direct = fs.access(DIRECT_POLICY, "r") and read(DIRECT_POLICY) or nil,
+			conf = fs.access(DIRECT_CONF, "r") and read(DIRECT_CONF) or nil
+		}
+		local health = health_state(true)
+		local previous_defaults = uci:get("dhcp", "@dnsmasq[0]", "server")
+		local previous_default_list = type(previous_defaults) == "table" and previous_defaults or { previous_defaults }
+		local desired_defaults = {}
+		if health.healthy then
+			-- XODNS router setup: plain DNS primary/secondary first, local DoH as fallback.
+			for _, address in ipairs({ "85.208.255.182", "85.208.255.71" }) do
+				for _, listener in ipairs(health.listeners or {}) do
+					if listener.server == address and listener.healthy then desired_defaults[#desired_defaults + 1] = address end
+				end
+			end
+			for _, port in ipairs({ 5053, 5054 }) do
+				for _, listener in ipairs(health.listeners or {}) do
+					if listener.port == port and listener.healthy then desired_defaults[#desired_defaults + 1] = "127.0.0.1#" .. tostring(port) end
+				end
+			end
+		end
+		if not health.healthy or #desired_defaults == 0 then
+			desired_defaults = { "/mask.icloud.com/", "/mask-h2.icloud.com/", "/use-application-dns.net/", "127.0.0.1#5353", "1.1.1.1", "8.8.8.8" }
+		end
+		local defaults_changed = #desired_defaults ~= #previous_default_list
+		if not defaults_changed then
+			for index, value in ipairs(desired_defaults) do
+				if previous_default_list[index] ~= value then defaults_changed = true break end
+			end
+		end
+		if defaults_changed then
+			if not uci:set("dhcp", "@dnsmasq[0]", "server", desired_defaults) then fail("Cannot update Personal default DNS upstreams") end
+			if not uci:commit("dhcp") then fail("Cannot commit Personal default DNS upstreams") end
+		end
+		local main, direct = generate_policy(applied, health)
+		local conf = direct_config()
+		if not main_present or old.main ~= main or old.direct ~= direct or old.conf ~= conf then
+			write(MAIN_CANDIDATE, main)
+			write(DIRECT_CANDIDATE, direct)
+			write(CONF_CANDIDATE, direct_config(DIRECT_CANDIDATE))
+			local ok, message = validate_configs(MAIN_CANDIDATE, DIRECT_CANDIDATE, CONF_CANDIDATE)
+			if not ok then fail(message) end
+			write(MAIN_POLICY, main)
+			write(PERSIST_MAIN, main)
+			write(DIRECT_POLICY, direct)
+			write(DIRECT_CONF, conf)
+			if not restart_services(applied) then
+				if defaults_changed then
+					uci:set("dhcp", "@dnsmasq[0]", "server", previous_default_list)
+					uci:commit("dhcp")
+				end
+				restore_file(MAIN_POLICY, old.main)
+				restore_file(PERSIST_MAIN, old.persist_main)
+				restore_file(DIRECT_POLICY, old.direct)
+				restore_file(DIRECT_CONF, old.conf)
+				local main_ok = run({ "/etc/init.d/dnsmasq", "restart", ">/dev/null 2>&1" })
+				local direct_ok = run({ "/etc/init.d/x28-dns-control-direct", "restart", ">/dev/null 2>&1" })
+				local firewall_ok = run({ "/usr/libexec/x28-dns-control-firewall", ">/dev/null 2>&1" })
+				if not (main_ok and direct_ok and firewall_ok) then
+					fail("Health policy refresh failed and previous DNS policy restart is incomplete; manual recovery is required")
+				end
+				fail("Health policy refresh failed; previous DNS policy was restored")
+			end
+		end
+	else
+		health_state(true)
+	end
+	print_status(false)
+elseif command == "job" then
+	if os.getenv("X28_DNS_CONTROL_LOCKED") == "1" then fail("job must be started without the backend lock") end
+	local sub = arg[2]
+	if sub ~= "apply" and sub ~= "geosite-update" and sub ~= "geosite-rollback" and sub ~= "refresh" then
+		fail("Unsupported background operation")
+	end
+	if fs.access(RUN .. "/job.pid") and not fs.access(RUN .. "/job.done") then
+		local pid = tonumber(read(RUN .. "/job.pid"))
+		if pid and run({ "kill", "-0", tostring(pid), ">/dev/null 2>&1" }) then fail("Another DNS Control operation is still running") end
+	end
+	fs.unlink(RUN .. "/job.done")
+	fs.unlink(RUN .. "/job.out")
+	fs.unlink(RUN .. "/job.err")
+	local quoted = {}
+	for index = 2, #arg do quoted[#quoted + 1] = shell_quote(arg[index]) end
+	-- The child blocks on the same flock until this process exits, then owns the operation.
+	local runner = ROOT ~= "" and ("X28_DNS_CONTROL_LOCKED=1 " .. shell_quote(os.getenv("LUA") or "lua") .. " " .. shell_quote(arg[0])) or "/usr/sbin/x28-dns-control-locked"
+	local inner = "(" .. runner .. " " .. table.concat(quoted, " ")
+		.. " > " .. shell_quote(RUN .. "/job.out")
+		.. " 2> " .. shell_quote(RUN .. "/job.err")
+		.. "; printf '%s\\n' $? > " .. shell_quote(RUN .. "/job.done")
+		.. ") </dev/null >/dev/null 2>&1 & echo $!"
+	local handle = io.popen("/bin/sh -c " .. shell_quote(inner))
+	local pid = handle and handle:read("*l") or ""
+	if handle then handle:close() end
+	if not pid:match("^%d+$") then fail("Cannot start background operation") end
+	write(RUN .. "/job.pid", pid .. "\n")
+	print_status(false)
+elseif command == "firewall-rules" then
+	local applied = load_applied()
+	if not applied.settings or applied.settings.enabled ~= 0 then
+		for _, device in ipairs(applied.devices or {}) do
+			if device.profile == "Direct" and valid_ipv4(device.ip) then io.write(device.ip, "\n") end
+		end
+	end
+elseif command == "generate" then
+	local applied = load_applied()
+	local main, direct = generate_policy(applied, health_state(arg[2] == "probe"))
+	io.write(main, "\n--DIRECT--\n", direct)
+elseif command == "selftest" then
+	if ROOT == "" then fail("selftest requires X28_DNS_CONTROL_ROOT") end
+	local main, direct = generate_policy(load_applied(), { healthy = false })
+	assert(not direct:find("Personal only", 1, true), "Personal rule leaked into direct resolver")
+	assert(main:find("Work only", 1, true), "Work XODNS rule missing from main resolver")
+	assert(main:find("Protected XODNS outage", 1, true), "Protected outage rule missing")
+	io.write("x28-dns-control selftest: ok\n")
+else
+	fail("Unknown command")
+end

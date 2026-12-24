@@ -1,0 +1,36 @@
+config settings 'settings'
+	option enabled '1'
+	option protection '1'
+	option geosite_enabled '0'
+	option geosite_source 'lite'
+
+# Protected LinkedIn is a starting policy, not a global XODNS dependency.
+config domain
+	option domain 'linkedin.com'
+	option route 'XODNS'
+	option scope 'Personal profile'
+	option protect '1'
+
+config domain
+	option domain 'www.linkedin.com'
+	option route 'XODNS'
+	option scope 'Personal profile'
+	option protect '1'
+
+config domain
+	option domain 'digikala.com'
+	option route 'Direct'
+	option scope 'All devices'
+	option protect '0'
+
+config domain
+	option domain 'snapp.ir'
+	option route 'Direct'
+	option scope 'All devices'
+	option protect '0'
+
+config domain
+	option domain 'snapp.tech'
+	option route 'Direct'
+	option scope 'All devices'
+	option protect '0'

@@ -70,3 +70,5 @@ jobs:
       - run: sh tests/test_user_data.sh
       - run: sh tests/test_firstboot.sh
       - run: sudo apt-get install -y -q lua5.1 && sh tests/test_telephony.sh
+      - run: sudo apt-get install -y -q lua5.1 lua-cjson lua-filesystem dnsmasq-base && X28_DNS_CONTROL_DNSMASQ=$(command -v dnsmasq || echo /usr/sbin/dnsmasq) sh tests/test_dns_control.sh
+      - run: node tests/test_dns_control_luci.cjs
