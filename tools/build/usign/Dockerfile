@@ -1,10 +1,10 @@
 # usign (OpenWrt's package signer) for the machine that signs the X28 feed. The sources are the exact commits that
-# OpenWrt 23.05 builds (package/system/usign and package/libs/libubox), so signatures match the router's opkg.
+# OpenWrt 24.10 builds (package/system/usign and package/libs/libubox), so signatures match the router's opkg.
 #   docker build -t x28-usign:1 tools/build/usign
 FROM debian:bookworm-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake git ca-certificates libjson-c-dev \
 	&& rm -rf /var/lib/apt/lists/*
-ARG LIBUBOX=75a3b870cace1171faf57bd55e5a9a2f1564f757
+ARG LIBUBOX=49056d178f42da98048a5d4c23f83a6f6bc6dd80
 ARG USIGN=f1f65026a94137c91b5466b149ef3ea3f20091e9
 RUN set -eu; \
 	fetch() { mkdir -p "$1" && cd "$1" && git init -q && git fetch -q --depth 1 "$2" "$3" && git checkout -q FETCH_HEAD && test "$(git rev-parse HEAD)" = "$3"; }; \

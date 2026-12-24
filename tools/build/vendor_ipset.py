@@ -14,10 +14,10 @@ from pathlib import Path
 import tarfile
 import kmod_stub_feed as feed
 
-UPSTREAM_SHA = '3e9366366d1d808eaf10be17aea86cf57199ca440079ac8723f7e0a3f9b36b34'
-LIBRARY_SHA = 'e36d85d91111bc0e7218a92e2b1565e78f89438e6aae2c746071262ee7621a92'
-UPSTREAM_URL = 'https://downloads.openwrt.org/releases/24.10.8/packages/aarch64_generic/base/ipset_7.21-r1_aarch64_generic.ipk'
-VERSION = '1:7.21-r1-x28-1'
+UPSTREAM_SHA = 'df8a2a483104b8ea5fd544e8feac78b220128ae4703851c8d80d88927ebff5bf'
+LIBRARY_SHA = '6965342a8d2170b34992cfea8fc5dde460253b6143d5908af1bbfa456f9a4809'
+UPSTREAM_URL = 'https://downloads.openwrt.org/releases/23.05.5/packages/aarch64_generic/base/ipset_7.17-1_aarch64_generic.ipk'
+VERSION = '1:7.17-1-x28-1'
 REQUIRED_MODULES = frozenset(('ip_set ip_set_bitmap_ip ip_set_bitmap_ipmac ip_set_bitmap_port '
     'ip_set_hash_ip ip_set_hash_ipmark ip_set_hash_ipport ip_set_hash_ipportip ip_set_hash_ipportnet '
     'ip_set_hash_mac ip_set_hash_net ip_set_hash_netiface ip_set_hash_netnet ip_set_hash_netport '
@@ -44,10 +44,10 @@ def repackage(upstream, modules, name='ipset'):
                 text = content.decode()
                 fields = feed.parse_index(text + '\n')[name]
                 expected = 'libc, kmod-ipt-ipset, libmnl0' + (', libipset13' if name == 'ipset' else '')
-                if fields['Version'] != '7.21-r1' or fields['Architecture'] != 'aarch64_generic' or \
+                if fields['Version'] != '7.17-1' or fields['Architecture'] != 'aarch64_generic' or \
                         fields['Depends'] != expected:
                     raise ValueError('unexpected upstream metadata')
-                text = text.replace('Version: 7.21-r1\n', 'Version: ' + VERSION + '\n')
+                text = text.replace('Version: 7.17-1\n', 'Version: ' + VERSION + '\n')
                 if name == 'ipset':
                     text = text.replace(', libipset13\n', ', libipset13 (= ' + VERSION + ')\n')
                 text = text.replace('kmod-ipt-ipset', 'x28-ipset-kernel (= ' + feed.VERSION + ')')
@@ -68,8 +68,8 @@ def build(upstream, library, modules, out, stubs=(), real=(), packages=()):
     marker, marker_ipk = feed.stub('x28-ipset-kernel', 'kernel (= ' + feed.VERSION + ')', DESCRIPTION)
     for filename, metadata, payload in (
             ('x28-ipset-kernel_4.19.205-x28_all.ipk', marker, marker_ipk),
-            ('ipset_7.21-r1-x28-1_aarch64_generic.ipk', control, package),
-            ('libipset13_7.21-r1-x28-1_aarch64_generic.ipk', library_control, library_package)):
+            ('ipset_7.17-1-x28-1_aarch64_generic.ipk', control, package),
+            ('libipset13_7.17-1-x28-1_aarch64_generic.ipk', library_control, library_package)):
         (out / filename).write_bytes(payload)
         with (out / 'Packages').open('a') as stream:
             stream.write(metadata.rstrip() + '\nFilename: ' + filename + '\nSize: ' + str(len(payload)) +

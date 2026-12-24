@@ -52,3 +52,21 @@ make defconfig >/dev/null
 make package/iwinfo/compile package/mtd-utils/compile package/dnsmasq/compile -j1 >"$OUT/sdk-build.log" 2>&1 || { tail -40 "$OUT/sdk-build.log" >&2; exit 1; }
 find bin \( -name '*iwinfo*_2024.10.20~b94f066e-r4_*.ipk' -o -name 'ubi-utils_*.ipk' -o -name 'dnsmasq-full_*-x28_*.ipk' \) -exec cp {} "$OUT/" \;
 ls "$OUT"/libiwinfo20230701_2024.10.20~b94f066e-r4_*.ipk "$OUT"/ubi-utils_*.ipk "$OUT"/dnsmasq-full_*-x28_*.ipk
+
+# ubihealthd's defaults enable every UBI device on the X28. Keep only the utilities the image uses (#183).
+for ipk in "$OUT"/ubi-utils_*.ipk; do
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  tar -xzf "$ipk" -C "$work"
+  mkdir "$work/data"
+  tar -xzf "$work/data.tar.gz" -C "$work/data"
+  rm "$work/data.tar.gz"
+  rm -rf "$work/data/usr/sbin/ubihealthd" "$work/data/etc/init.d/ubihealthd" \
+    "$work/data/etc/uci-defaults/ubihealthd" "$work/data/etc/config/ubihealthd"
+  find "$work/data/etc" -type d -empty -delete 2>/dev/null || true
+  tar --owner=0 --group=0 --numeric-owner -czf "$work/data.tar.gz" -C "$work/data" .
+  tar --owner=0 --group=0 --numeric-owner -czf "$ipk" -C "$work" ./debian-binary ./control.tar.gz ./data.tar.gz
+  ! tar -xOf "$ipk" ./data.tar.gz | tar -tzf - | grep -E 'ubihealthd|etc/config/ubi'
+  rm -rf "$work"
+  trap - EXIT
+done

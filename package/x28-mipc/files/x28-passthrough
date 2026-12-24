@@ -57,7 +57,7 @@ pt_ipt_del() {
 	while iptables -t "$t" -D "$c" "$@" -m comment --comment "$PT_TAG" 2>/dev/null; do :; done
 }
 
-# The conf-dir the running dnsmasq reads (23.05: /tmp/dnsmasq.<section>.d), from the config its init script wrote.
+# The conf-dir the running dnsmasq reads (24.10: /tmp/dnsmasq.<section>.d), from the config its init script wrote.
 pt_confdir() {
 	local d
 	d="$(sed -n 's/^conf-dir=\([^,]*\).*/\1/p' ${X28_PT_DNSMASQ_CONF:-/var/etc/dnsmasq.conf.*} 2>/dev/null | head -n 1)"

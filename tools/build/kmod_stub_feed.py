@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Build an opkg feed that tells the truth about the X28's 4.19 kernel (#200).
 
-The official core feed's kmods need kernel 5.15, and nothing is installed that satisfies them. This feed has a `kernel`
+The official core feed's kmods need kernel 6.6, and nothing is installed that satisfies them. This feed has a `kernel`
 package for the running kernel and an empty package for each feed kmod the kernel already has. Their epoch makes them
-outrank the 5.15 packages, so a kmod the kernel lacks fails to install instead of pulling in something unloadable.
+outrank the 6.6 packages, so a kmod the kernel lacks fails to install instead of pulling in something unloadable.
 
   kmod_stub_feed.py map --modules FILE --builtin FILE [--check] [--out package/x28-kmod-stubs/stubs.txt]
   kmod_stub_feed.py build --out DIR [--stubs package/x28-kmod-stubs/stubs.txt] [--kmods DIR]   (--kmods: built .ko files for real.txt)
@@ -29,7 +29,7 @@ import time
 import tarfile
 import urllib.request
 
-FEED = 'https://downloads.openwrt.org/releases/24.10.8/targets/armsr/armv8/packages/'
+FEED = 'https://downloads.openwrt.org/releases/24.10.8/targets/armsr/armv8/kmods/6.6.144-1-0b532dfcba2e5fa16405c5387dd37cae/'
 KERNEL = '4.19.205-x28'
 VERSION = '1:' + KERNEL
 # Bump when the content of any package built from real.txt changes: opkg only upgrades to a higher version.

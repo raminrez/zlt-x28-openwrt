@@ -11,7 +11,7 @@ define Package/x28-wifi
   SECTION:=net
   CATEGORY:=Network
   TITLE:=netifd wireless handler for the X28 MT7915 (mt_wifi)
-  DEPENDS:=+netifd +wireless-tools +ebtables-legacy
+  DEPENDS:=+netifd +wifi-scripts +wireless-tools +ebtables-legacy
   PKGARCH:=all
 endef
 

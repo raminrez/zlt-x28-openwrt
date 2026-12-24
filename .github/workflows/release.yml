@@ -111,11 +111,11 @@ jobs:
           gh release download feed-2 -D "$B/ipk" -p 'ipset_*' -p 'libipset13_*' -p 'x28-ipset-kernel_*'
           R=https://downloads.openwrt.org/releases/24.10.8
           curl -fsSL -o "$B/ipk/alsa-lib_1.2.9-1_aarch64_cortex-a53.ipk" "https://downloads.openwrt.org/releases/23.05.5/packages/aarch64_cortex-a53/packages/alsa-lib_1.2.9-1_aarch64_cortex-a53.ipk"
-          curl -fsSL -o "$B/ipk/libstdcpp6_13.3.0-4_aarch64_generic.ipk" "$R/targets/armsr/armv8/packages/libstdcpp6_13.3.0-4_aarch64_generic.ipk"
+          curl -fsSL -o "$B/ipk/libstdcpp6_13.3.0-r4_aarch64_generic.ipk" "$R/targets/armsr/armv8/packages/libstdcpp6_13.3.0-r4_aarch64_generic.ipk"
           # ucert (verify only): with it on the router OpenWrt's own sysupgrade check requires a signed image (#476).
           curl -fsSL -o "$B/ipk/ucert_2020.05.24~00b921d8-r1_aarch64_generic.ipk" "$R/packages/aarch64_generic/base/ucert_2020.05.24~00b921d8-r1_aarch64_generic.ipk"
           echo "4cca89805578f18778b5da41221256c2f87ea33cd1dfd083d151ed936cd9db37  $B/ipk/alsa-lib_1.2.9-1_aarch64_cortex-a53.ipk
-          58ca1442af4ab9f52de92b33a987fde6d69dc05771d9160fb72dc1ddd7ce8fb8  $B/ipk/libstdcpp6_13.3.0-4_aarch64_generic.ipk
+          58ca1442af4ab9f52de92b33a987fde6d69dc05771d9160fb72dc1ddd7ce8fb8  $B/ipk/libstdcpp6_13.3.0-r4_aarch64_generic.ipk
           9475502819ab474930f239b0330a650b13f541ddf7f73414b7a77eb55904a928  $B/ipk/ucert_2020.05.24~00b921d8-r1_aarch64_generic.ipk" | sha256sum -c
           (cd "$B" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
           tar --owner=0 --group=0 --numeric-owner -czf "assets/$B.tar.gz" "$B"

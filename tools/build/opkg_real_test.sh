@@ -34,7 +34,7 @@ fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1: got '$2', want '$3'"; fails=$((fails+1)); fi; }
 inst() { opkg list-installed | grep -c "^$1 "; }
 # opkg exits 0 after printing `wfopen: ... No such file or directory`, so errors in its output count too; the one benign
-# messages (pkg_hash_*: opkg weighing the official 5.15 records it ignores; the install still completes) are filtered.
+# messages (pkg_hash_*: opkg weighing the official 6.6 records it ignores; the install still completes) are filtered.
 # A download that fails ("Check your network settings") is retried up to 5 times: the live URL is a CDN reached through the image's own fetcher.
 try() { for attempt in 1 2 3 4 5; do opkg install "$@" >/tmp/o 2>&1 </dev/null; rc=$?; grep -q 'opkg_download\|Failed to download' /tmp/o || break; sleep 4; done; [ $rc -eq 0 ] && [ "$(grep '^ \* ' /tmp/o | grep -vc 'pkg_hash_')" -gt 0 ] && rc=254; echo $rc; }
 
@@ -69,8 +69,8 @@ while read -r line; do
 	done
 	[ $# -eq 0 ] && check "  carries no files" "$(opkg files $pkg | tail -n +2 | grep -c .)" 0
 done < /real.txt
-check "no 5.15 kmod is installed" "$(opkg list-installed | grep -E '^kmod-' | grep -c '5\.15')" 0
-check "no 5.15 upgrade is offered" "$(opkg list-upgradable 2>/dev/null | grep -cE '^(kernel|kmod-)')" 0
+check "no 6.6 kmod is installed" "$(opkg list-installed | grep -E '^kmod-' | grep -c '6\.6')" 0
+check "no 6.6 upgrade is offered" "$(opkg list-upgradable 2>/dev/null | grep -cE '^(kernel|kmod-)')" 0
 
 echo "--- the loader as a package (#416)"
 echo "info  the image's loader before: $(opkg status x28-kmods | grep -c Package) record(s), script $(wc -c < /etc/init.d/x28-kmods) bytes, enabled=$(ls /etc/rc.d/S97x28-kmods 2>/dev/null | wc -l)"

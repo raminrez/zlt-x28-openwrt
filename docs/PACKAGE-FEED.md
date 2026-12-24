@@ -133,7 +133,7 @@ A newly built version of a module has a higher revision (`-r2`, …), so `opkg u
    ipks the image assembly uses (the x28-* packages CI builds and the pinned module ipks), and flags a changed file with an unchanged version.
 4. `tools/build/feed_release.py` refuses anything but the reviewed index (the SHA-256 pinned in the script, with the plain
    listing in [feed-index.txt](research/feed-index.txt)), signs it with the offline key and verifies the signature.
-   Signing on a Mac uses `tools/build/usign/`, a container built from the exact `usign`/`libubox` commits OpenWrt 23.05 uses.
+   Signing on a Mac uses `tools/build/usign/`, a container built from the exact `usign`/`libubox` commits OpenWrt 24.10 uses.
 5. There is **one current feed release**, `feed-3`, updated in place: new packages are uploaded first, then the
    index (`Packages`, `Packages.gz`, `Packages.sig`) is replaced last. Clients use its explicit
    `releases/download/feed-3` URL. Firmware releases may be marked latest; never use

@@ -17,8 +17,8 @@ PACKAGES="-firewall4 -nftables -kmod-nft-offload -kmod-nft-core -kmod-nft-fib -k
   firewall iptables-zz-legacy ip6tables-zz-legacy ebtables-legacy
   luci-base luci-mod-admin-full luci-theme-bootstrap luci-app-package-manager
   luci-app-firewall luci-proto-ipv6 luci-proto-ppp
-  iwinfo rpcd-mod-iwinfo block-mount ubi-utils wireless-tools
-  uhttpd uhttpd-mod-ubus rpcd-mod-luci libustream-mbedtls px5g-mbedtls
+  iwinfo rpcd-mod-iwinfo block-mount ubi-utils wireless-tools wifi-scripts
+  uhttpd uhttpd-mod-ubus rpcd-mod-luci libustream-mbedtls20201210 px5g-mbedtls
   -dnsmasq dnsmasq-full libmnl0
   openvpn-openssl luci-app-openvpn xl2tpd ppp-mod-pptp wireguard-tools luci-proto-wireguard
   luci-app-passwall2 xray-core iptables-mod-tproxy iptables-mod-socket iptables-mod-iprange
@@ -51,6 +51,11 @@ make -C "$WORK/$IB" image PROFILE=generic PACKAGES="$(echo $PACKAGES)" FILES="$(
 ls -l "$OUT"
 grep -q '^libiwinfo20230701 - 2024\.10\.20~b94f066e-r4$' "$OUT"/*.manifest ||
   { echo "the image did not take the mtwifi libiwinfo" >&2; exit 1; }
+grep -q '^wifi-scripts - ' "$OUT"/*.manifest || { echo "the image lacks netifd's wireless scripts" >&2; exit 1; }
+if tar -tzf "$OUT"/*-rootfs.tar.gz | grep -E '(^|/)ubihealthd$|etc/config/ubihealthd$'; then
+  echo "ubihealthd ended up in the image" >&2
+  exit 1
+fi
 # The preinit hook relies on this block's extroot behaviour (#183).
 grep -q '^ebtables-legacy - ' "$OUT"/*.manifest || { echo "the image lacks ebtables-legacy for bridged Wi-Fi clients" >&2; exit 1; }
 grep -q '^wireless-tools - ' "$OUT"/*.manifest || { echo "the image lacks iwpriv (wireless-tools), which the WPS button needs (#262)" >&2; exit 1; }
