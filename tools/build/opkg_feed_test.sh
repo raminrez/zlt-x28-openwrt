@@ -46,14 +46,14 @@ check "incomplete kmod-ipt-ipset is refused" "$(try kmod-ipt-ipset)" 255
 check "available tun stub installs" "$(try kmod-tun)" 0
 check "  kernel" "$(inst kernel)" 1
 check "  no incomplete ipset stub" "$(inst kmod-ipt-ipset)" 0
-check "  no 5.15 kmod" "$(opkg list-installed | grep -E '^kmod-' | grep -c '5\.15')" 0
+check "  no 6.6 kmod" "$(opkg list-installed | grep -E '^kmod-' | grep -c '6\.6')" 0
 check "  stubs add no module files" "$(find /lib/modules -newer /k.sec -type f | wc -l)" 0
 check "iptables-mod-iprange installs" "$(try iptables-mod-iprange)" 0
 check "kmod-nft-core is refused" "$(try kmod-nft-core)" 255
 check "  and not installed" "$(inst kmod-nft-core)" 0
 check "iptables-mod-tproxy is refused" "$(try iptables-mod-tproxy)" 255
 check "  and not installed" "$(inst kmod-ipt-tproxy)" 0
-check "no 5.15 upgrade is offered" "$(opkg list-upgradable 2>/dev/null | grep -cE '^(kernel|kmod-)')" 0
+check "no 6.6 upgrade is offered" "$(opkg list-upgradable 2>/dev/null | grep -cE '^(kernel|kmod-)')" 0
 check "userspace still installs" "$(try tcpdump)" 0
 check "userspace needing kmod-tun installs" "$(try openvpn-mbedtls)" 0
 check "PPTP installs through kmod-mppe" "$(try ppp-mod-pptp)" 0

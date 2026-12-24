@@ -7,7 +7,7 @@
 
 # X28 OpenWrt
 
-**OpenWrt 23.05.5 for the ZLT X28 and X28 PRO 5G routers.**
+**OpenWrt 24.10.8 for the ZLT X28 and X28 PRO 5G routers.**
 
 [![Release](https://img.shields.io/github/v/release/mralinp/zlt-x28-openwrt?include_prereleases&label=release)](https://github.com/mralinp/zlt-x28-openwrt/releases)
 [![Firmware downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fmralinp.github.io%2Fzlt-x28-openwrt%2Fstats.json&query=%24.downloads%5B%27mralinp%2Fzlt-x28-openwrt%27%5D&label=firmware%20downloads&color=blue)](https://github.com/mralinp/zlt-x28-openwrt/releases)

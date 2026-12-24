@@ -5,7 +5,7 @@
 set -e
 here=$(cd "$(dirname "$0")" && pwd); tool=$here/../tools/build/image_sign.sh
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT; cd "$w"
-IMG=${X28_SIGN_IMAGE:-x28-userspace:23.05.5}
+IMG=${X28_SIGN_IMAGE:-x28-userspace:24.10.8}
 docker image inspect "$IMG" >/dev/null 2>&1 || docker import --platform linux/arm64 "${X28_ROOTFS:?set X28_ROOTFS}" "$IMG" >/dev/null
 mkdir keys other
 docker run --rm --platform linux/arm64 -v "$w:/w" -w /w "$IMG" sh -c 'usign -G -c trusted -p keys/t.pub -s trusted.sec && cp keys/t.pub keys/$(usign -F -p keys/t.pub) && rm keys/t.pub && usign -G -c other -p o.pub -s o.sec && cp o.pub other/$(usign -F -p o.pub)'

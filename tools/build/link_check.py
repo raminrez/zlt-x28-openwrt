@@ -13,8 +13,8 @@ Needs root (chroot) on an arm64 Linux host. On an Apple Silicon Mac, Docker's de
     docker run --rm --network none -v x28-rootfs-b-analysis-20261021:/r:ro \
       -v "$PWD/tools:/tools:ro" -v "$PWD/private:/p:ro" x28-firmware-tools:local \
       python3 /tools/build/link_check.py --old-rootfs /r/rootfs \
-        --userspace /p/build/release-v0.1.0/x28-userspace-v0.1.0-openwrt-23.05.5-armsr-armv8-rootfs.tar.gz \
-        --ipk /p/third-party/openwrt-23.05.5/dl/*.ipk
+        --userspace /p/build/release-v0.1.0/x28-userspace-v0.1.0-openwrt-24.10.8-armsr-armv8-rootfs.tar.gz \
+        --ipk /p/third-party/openwrt-24.10.8/dl/*.ipk
 
 The scratch tree holds proprietary files: it lives in /tmp inside the container and is discarded.
 """

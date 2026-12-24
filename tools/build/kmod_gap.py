@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Classify every kmod of the official 23.05.5 core feed for the X28's 4.19.205 kernel (#394). Read-only.
+"""Classify every kmod of the official 24.10.8 core feed for the X28's 4.19.205 kernel (#394). Read-only.
 
   A  nothing to build: every module is on the unit or built in (stubs.txt lists the ones that have a stub)
   B  buildable: every missing module has 4.19 source and setting just its CONFIG option =m changes no other built-in symbol
@@ -28,7 +28,7 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import kmod_stub_feed as ks  # noqa: E402
 
-REPO = 'https://downloads.openwrt.org/releases/23.05.5/packages/aarch64_generic/'
+REPO = 'https://downloads.openwrt.org/releases/24.10.8/packages/aarch64_generic/'
 STUBS = ks.STUBS
 CLASSES = 'ABCD'
 

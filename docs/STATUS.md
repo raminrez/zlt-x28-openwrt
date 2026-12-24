@@ -13,7 +13,7 @@ adapter. Preserve the working modem, board calibration and recoverability.
 ## Where it stands
 
 Release `v0.78.0` (a pre-release). The native image (OpenWrt 23.05.5 userspace on the vendor 4.19.205 kernel, fw3 + iptables-legacy)
-is flashed to slot A of two test units (an X28 and an X28 PRO) and boots. Stock stays on slot B until the first `sysupgrade`, which writes the slot that is not running; on the first unit B was replaced by a native image in the sysupgrade tests ([TESTING 53c](TESTING.md)). Most feature tests were done on the first unit; the PRO tests are in [TESTING](TESTING.md) 42 to 44, 49 and 51.
+is flashed to slot A of two test units (an X28 and an X28 PRO) and boots. The 24.10.8 userspace port is in progress and has not been validated on hardware. Stock stays on slot B until the first `sysupgrade`, which writes the slot that is not running; on the first unit B was replaced by a native image in the sysupgrade tests ([TESTING 53c](TESTING.md)). Most feature tests were done on the first unit; the PRO tests are in [TESTING](TESTING.md) 42 to 44, 49 and 51.
 
 **Working on that unit**
 - 5G data through the `x28_mipc` netifd protocol (IPv4, IPv6, IPv4v6, APN from the SIM) and its LuCI page.
@@ -26,7 +26,7 @@ is flashed to slot A of two test units (an X28 and an X28 PRO) and boots. Stock 
 - `sysupgrade` for the A/B layout (`x28-sysupgrade`): the image is written, read back and only then selected in `misc`. Proven on the first unit with an identical image, a changed image, a native slot B and an A to B to A cycle with signed images ([TESTING 52 to 53d](TESTING.md), [sysupgrade-design](research/sysupgrade-design.md)). Only signed images pass (`ucert`, a signer key certified by the offline feed key).
 - Each release carries a flashable image built in CI (`x28-native-image.tar.gz` for the flasher) and a signed `x28-sysupgrade-<version>.tar` ([BUILD](BUILD.md#getting-an-image-from-the-x28-flasher-wizard-285)).
 - About 40 °C idle on the SoC; the CPU is almost fully idle.
-- `opkg` works through our signed feed on a stable URL ([PACKAGE-FEED](PACKAGE-FEED.md)): 208 of the 976 official `kmod-*`
+- `opkg` works through our signed feed on a stable URL ([PACKAGE-FEED](PACKAGE-FEED.md)): 208 of the 976 official 23.05 `kmod-*`
   packages install (180 stubs and 28 built for this kernel, WireGuard and TPROXY included), the rest are refused, and `x28-kmods` loads all 51 modules at boot ([TESTING 45](TESTING.md), [TESTING 46](TESTING.md)). OpenVPN, L2TP, PPTP and WireGuard clients are available; WireGuard uses a module
   built for this kernel with no symbol version check, loaded late at boot ([BUILD](BUILD.md), [TESTING 37](TESTING.md)).
 - The x28-* packages (modem, Wi-Fi, LEDs, boot counter, overlay, loader) are feed packages guarded by `x28-base`, and the flasher installs them from the same ipks ([PACKAGE-FEED](PACKAGE-FEED.md#package-model-and-updates)); proven on two units with the packaged image ([TESTING 49](TESTING.md)). The feed holds 224 packages.

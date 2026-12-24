@@ -1,6 +1,6 @@
 #!/bin/sh
-# Run the 23.05 userspace we build on the X28 itself, in RAM, on the stock 4.19 kernel.
-#   ssh router 'cat > /tmp/x28-rootfs.tar.gz' < private/build/out/openwrt-23.05.5-armsr-armv8-generic-rootfs.tar.gz
+# Run the 24.10 userspace we build on the X28 itself, in RAM, on the stock 4.19 kernel.
+#   ssh router 'cat > /tmp/x28-rootfs.tar.gz' < private/build/out/openwrt-24.10.8-armsr-armv8-generic-rootfs.tar.gz
 #   ssh router 'sh -s' < tools/build/device_ram_test.sh
 # The stock kernel has no kexec and no net/pid namespaces, so this is a chroot in tmpfs that shares the
 # live network stack: netifd, "firewall restart" and dnsmasq are NOT run (they would take over the router).
@@ -58,9 +58,9 @@ check() {  # name, regex the output must match, command...
 }
 
 check "musl on 4.19"       '^ok$'          C /bin/sh -c 'echo ok'
-check "release"            "23\.05\.5"     C /bin/sh -c '. /etc/openwrt_release; echo $DISTRIB_RELEASE'
+check "release"            "24\.10\.8"     C /bin/sh -c '. /etc/openwrt_release; echo $DISTRIB_RELEASE'
 check "uci"                'zone'          C uci show firewall
-check "no fw4/nftables"    '^none$'        C /bin/sh -c 'opkg list-installed | grep -E "^(firewall4|nftables|kmod-nft)" || echo none'
+check "no fw4/nftables"    '^none$'        C /bin/sh -c 'opkg list-installed | grep -E "^(firewall4|nftables|kmod-nft|iptables-nft|ip6tables-nft|ebtables-nft)" || echo none'
 check "iptables backend"   'legacy'        C iptables -V
 check "iptables reads live" '^-P INPUT'    C iptables -S INPUT
 

@@ -141,6 +141,15 @@ the new libraries to the old names is not safe.
 19.07 libraries, with no rebuild of vendor code. This is a static check of names and symbols;
 symbol versions (`GLIBCXX_*`) and runtime behaviour are not yet tested.
 
+## 24.10 compatibility input
+
+The 24.10 `libuci20250120` package exports `libuci.so.20250120`, not the unversioned `libuci.so`
+used by the vendor binaries. Keep the existing stock `libuci.so` as a fifth compatibility library,
+alongside the four above; do not symlink it to the new ABI. The staging and link-check dependency
+closures already select it from the stock rootfs by exact SONAME, so no modem binary or vendor file
+needs modification. Rerun `abi_check.py` and `link_check.py` against the completed 24.10 rootfs to
+verify this input and all other symbols; the 23.05 result above does not prove 24.10 compatibility.
+
 Reproduce (downloads into `private/third-party/openwrt-23.05.5/`):
 
 ```bash

@@ -4,8 +4,8 @@ The X28 image has two halves, built in different places because of licensing:
 
 | Half | Contents | Built where |
 |---|---|---|
-| **Open userspace** | OpenWrt 23.05.5 for `armsr/armv8` (aarch64, runs on the Cortex-A55): base system, netifd, **fw3 + iptables-legacy** instead of firewall4, dnsmasq, dropbear, LuCI | GitHub Actions (`.github/workflows/userspace.yml`) or locally, with [`tools/build/userspace.sh`](../tools/build/userspace.sh) |
-| **Vendor half** | stock 4.19 kernel and its 146 modules, the modem/cellular/Wi-Fi binaries, and four 19.07 compatibility libraries | **locally only**, from the unit's own backup (assembly pending; see [#74 input audit](research/native-image-readiness.md)) |
+| **Open userspace** | OpenWrt 24.10.8 for `armsr/armv8` (aarch64, runs on the Cortex-A55): base system, netifd, **fw3 + iptables-legacy** instead of firewall4, dnsmasq, dropbear, LuCI | GitHub Actions (`.github/workflows/userspace.yml`) or locally, with [`tools/build/userspace.sh`](../tools/build/userspace.sh) |
+| **Vendor half** | stock 4.19 kernel and its 146 modules, the modem/cellular/Wi-Fi binaries, and five compatibility libraries | **locally only**, from the unit's own backup (assembly pending; see [#74 input audit](research/native-image-readiness.md)) |
 
 > **Use the flasher.** The image is built and flashed only with the [x28-flasher](https://github.com/mralinp/x28-flasher) application. This page explains how it is made; it is not a manual procedure.
 >
@@ -23,31 +23,34 @@ are proprietary, and they only match this unit's firmware build ([FIRMWARE-INVEN
 
 ## Open userspace
 
-`userspace.sh` downloads the official 23.05.5 ImageBuilder, checks it against a pinned SHA-256, and assembles
+See [24.10.8 validation evidence and remaining gates](research/openwrt-24.10.8-userspace-validation.md) for the independent audit, build/test results and what is not yet verified.
+
+`userspace.sh` downloads the official 24.10.8 ImageBuilder, checks it against a pinned SHA-256, and assembles
 a rootfs from prebuilt packages (no compiling; a few minutes). Package choices, from the firmware inventory:
 
-- `-firewall4 -nftables -kmod-nft-offload`, `+firewall iptables-legacy ip6tables-legacy`: the stock kernel has
+- `-firewall4 -nftables -kmod-nft-*`, `+firewall iptables-zz-legacy ip6tables-zz-legacy`: the stock kernel has
   no `nf_tables`, and fw3 fits its iptables modules (gaps: no `ip6table_raw`, `xt_hashlimit` or flow offload).
-- LuCI from parts (`luci-base`, `luci-mod-admin-full`, `luci-theme-bootstrap`, `luci-app-opkg`, `uhttpd`,
+- LuCI from parts (`luci-base`, `luci-mod-admin-full`, `luci-theme-bootstrap`, `luci-app-package-manager`, `uhttpd`,
   `rpcd-mod-luci`), plus `luci-app-firewall` (it needs only `uci-firewall`, which fw3 provides), `luci-proto-ipv6`
   and `luci-proto-ppp` (#164). The kernel has PPPoE and `ip6tnl` (DS-Lite) but no `sit`, so 6in4/6rd don't work.
-- The script fails if `firewall4` or `nftables` end up in the manifest.
+- `wifi-scripts` supplies `/lib/netifd/netifd-wireless.sh` and `/sbin/wifi` in 24.10; `x28-wifi` depends on it too.
+- The SDK's `ubi-utils` package is repacked without `ubihealthd`, whose defaults would enable every X28 UBI device.
+- The script fails if `firewall4`, nftables, or `ubihealthd` end up in the image, or `wifi-scripts` is missing.
 
-The result includes armsr's 5.15 kernel modules (pulled in by package dependencies); the local assembly step
-will replace them with the stock 4.19 ones.
+The result includes armsr's 6.6 kernel modules (pulled in by package dependencies); the local assembly step
+will replace them with the stock 4.19 ones. The flasher's `PASSWALL_FEEDS` must point to `packages-24.10`, and its LuCI
+wireless anchors need the 24.10 `const s` name check and `ss.children.find(...)` interface block before assembly.
 
-First local build (2026-10-23, emulated x86_64 on an M-series Mac, 5.5 min): **177 packages**, a 4.7 MB
-`openwrt-23.05.5-armsr-armv8-rootfs.tar.gz`. Included: `firewall` (fw3), iptables 1.8.8 in legacy mode
-(`iptables-zz-legacy`, `ip6tables-zz-legacy`, `xtables-legacy`), `netifd`, `dnsmasq`, `dropbear`,
-`procd`, musl `libc 1.2.4` and LuCI (`luci-base`, `luci-mod-admin-full`, `luci-theme-bootstrap`,
-`luci-app-opkg`, `luci-app-firewall`, `luci-proto-ipv6`, `luci-proto-ppp`, `uhttpd`, `rpcd`). No `firewall4` or `nftables`. Also present and to be replaced: the armsr
-5.15 kernel and 86 `kmod-*` packages. ImageBuilder also writes armsr disk images (`*-combined.img.gz`,
-`*-rootfs.img.gz`) that the X28 does not use.
+Historical first build (2026-10-23, OpenWrt 23.05.5, emulated x86_64 on an M-series Mac, 5.5 min): **177 packages**, a 4.7 MB
+`openwrt-23.05.5-armsr-armv8-rootfs.tar.gz`. It included `firewall` (fw3), iptables in legacy mode,
+`netifd`, `dnsmasq`, `dropbear`, `procd` and LuCI, with no `firewall4` or `nftables`; its armsr 5.15 kernel and 86
+`kmod-*` packages were replaced during assembly. ImageBuilder also writes armsr disk images (`*-combined.img.gz`,
+`*-rootfs.img.gz`) that the X28 does not use. A 24.10.8 build and its manifest are still a release gate.
 
 ### In CI
 
 The workflow runs on pull requests that touch `tools/build/` or the workflow, and on manual dispatch
-(Actions → userspace → Run workflow). The artifact `x28-userspace-23.05.5` holds the rootfs tarball, the
+(Actions → userspace → Run workflow). The artifact `x28-userspace-24.10.8` holds the rootfs tarball, the
 package manifest and `sha256sums`.
 
 ### Locally
@@ -110,7 +113,7 @@ to gzip timestamps. The manifest records content provenance, not a claim of bit-
 The tool preserves modern core files, replaces module/autoload files and kernel/kmod package records
 with stock 4.19.205 equivalents, and adds the ten previously link-tested vendor binaries with their
 missing ELF library dependencies. Modern libraries are reused by exact requested filename, retaining
-the established four older compatibility libraries where names differ. Stock library symlink chains
+the established five compatibility libraries where names differ. Stock library symlink chains
 are preserved. Existing conflicting extra-package files, selected vendor roots, unsafe member paths,
 duplicate normalized names, link escapes and merged descendants below non-directories are refused.
 Absolute rootfs symlinks remain root-relative links; the tool never follows them into the host.
@@ -553,11 +556,11 @@ fine or `dhcp.lan.ignore` is 1. `sh package/x28-dhcp/files/x28-dhcp-guard selfte
 
 ## opkg feed for the vendor kernel (#200)
 
-Userspace packages install from the official feeds, but their kmods need kernel 5.15 and no `kernel` package is installed, so anything depending on a kmod fails. `tools/build/kmod_stub_feed.py` builds a feed with a `kernel` package for the running kernel and an empty package for each feed kmod the kernel already has. It installs no files.
+Userspace packages install from the official feeds, but their kmods need kernel 6.6 and no `kernel` package is installed, so anything depending on a kmod fails. `tools/build/kmod_stub_feed.py` builds a feed with a `kernel` package for the running kernel and an empty package for each feed kmod the kernel already has. It installs no files.
 
-The official core feed stays enabled because it also carries packages such as `iptables-mod-*`. The stubs' version has an epoch (`1:4.19.205-x28`), so they outrank the 5.15 packages. A kmod with no stub still depends on the 5.15 `kernel`, so `opkg` refuses it instead of installing a module that can't load.
+The official core feed stays enabled because it also carries packages such as `iptables-mod-*`. The stubs' version has an epoch (`1:4.19.205-x28`), so they outrank the 6.6 packages. A kmod with no stub still depends on the 6.6 `kernel`, so `opkg` refuses it instead of installing a module that can't load.
 
-- **List:** `package/x28-kmod-stubs/stubs.txt`, 180 of the core feed's 976 kmods (feed-3 adds 25 packages with modules built for this kernel, see [PACKAGE-FEED](PACKAGE-FEED.md)). A kmod is listed only if all its modules, and those of its kmod dependencies, are on the unit or built in.
+- **List:** `package/x28-kmod-stubs/stubs.txt`, currently 180 of the core feed's 1,095 kmods (feed-3 adds 25 packages with modules built for this kernel, see [PACKAGE-FEED](PACKAGE-FEED.md)). A kmod is listed only if all its modules, and those of its kmod dependencies, are on the unit or built in. The 24.10 feed adds dependencies to eight of these packages and to `kmod-crypto-user`; regenerate and review the list from the unit's captures before publishing a new feed.
 - **Renames:** 4.19's `nf_log_common`, `nf_log_ipv4` and `nf_log_ipv6` count as 5.15's `nf_log_syslog`, and `ipt_MASQUERADE` and `ip6t_MASQUERADE` as `xt_MASQUERADE`.
 - **Incomplete packages are refused:** no stub for `kmod-ipt-ipset` (missing `ip_set_hash_ipmac`), `kmod-ipt-extra` (missing `xt_cgroup`) or `kmod-inet-diag` (missing `raw_diag`). Dependents are also excluded. `ipset` itself installs through the explicit vendor subset below; do not use `--nodeps` to hide a gap.
 - **Check:** `map` takes built-in modules from `modules.builtin` in the SDK tree. `verify` then confirms each one against the unit's own `/proc/config.gz` and `/sys/module`.
@@ -626,7 +629,7 @@ X28 feed. `userspace.sh` fails if the image did not take this build.
   the `.ko` files unpacked from the pinned module ipks by `release_check.py kmods`), `ipk/` (the x28-* packages built by `release_check.py x28` and the pinned module ipks; ipset from `feed-2`; `alsa-lib` and `libstdcpp6` from OpenWrt
   23.05.5, pinned by hash in `release.yml`) and its own `SHA256SUMS`. The flasher downloads the latest release, unpacks
   that one file and runs the assembly with `--kmods kmods --ipk ipk/*.ipk`.
-- **HTTPS for LuCI:** `libustream-mbedtls` and `px5g-mbedtls`; `first_boot.py` sets `redirect_https` and the certificate
+- **HTTPS for LuCI:** `libustream-mbedtls20201210` and `px5g-mbedtls`; `first_boot.py` sets `redirect_https` and the certificate
   name `x28`. uhttpd makes a self-signed EC certificate on its first start, so each unit has its own, and browsers warn
   about it once.
 - **Passwall2 (#198):** `luci-app-passwall2`, `xray-core` and the `iptables-mod-tproxy`, `-socket`, `-iprange`,
